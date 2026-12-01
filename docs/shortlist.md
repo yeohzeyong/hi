@@ -1,6 +1,6 @@
-# Auction shortlist - 30 Nov 2026
+# Auction shortlist - 01 Dec 2026
 
-6 listing(s) graded B or better out of 54 evaluated.
+8 listing(s) graded B or better out of 68 evaluated.
 
 ## [B] Westminster Park - Mont Kiara
 - Reserve **RM450,000** (1,098 sqft, RM409.8 psf), auction 2027-02-18
@@ -32,6 +32,20 @@
 - ✅ Headroom to bid up to RM570,000 (discount-limited)
 - https://www.bplelonglist.com/auction/Rmd1NGI2a3ltN0lCb3Z0c3h6ZkNzZz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM420000
 
+## [B] Residensi Fera - Setapak
+- Reserve **RM349,800** (1,302 sqft, RM268.7 psf), auction 2026-12-09
+- **VERIFY**: Numbers look good but data is thin or the discount looks too good - confirm comps first. Bid from RM349,800 up to RM386,000 - stop there.
+- ✅ Building rental yield ~5.2% (rent vs asking price of similar units)
+- ✅ Building completed 2017 (9 years old)
+- ✅ Rent RM2,355 vs installment+maintenance RM2,032 -> 1.16x cover
+- ✅ 33% below market (valued on the cheaper 25% of similar units)
+- ✅ Round 4: reserve cut 39% from first auction
+- ✅ Headroom to bid up to RM386,000 (discount-limited)
+- ⚠️ 7 auctions in this building in 12 months - possible distress/oversupply
+- ⚠️ Auction-day deposit is 5% (not the usual 10%)
+- ⚠️ Bumi lot / Malay reserve - check eligibility
+- https://www.bplelonglist.com/auction/cmwwZUpzVkZIb2l4ejFaeW9FKy9Bdz09/Lelong-Auction-Residensi-Fera-Service-Apartment-in-Wangsa-Maju-Kuala-Lumpur-for-RM349800
+
 ## [B] Sri Putramas II - Mont Kiara
 - Reserve **RM396,900** (1,173 sqft, RM338.4 psf), auction 2026-12-15
 - **VERIFY**: Numbers look good but data is thin or the discount looks too good - confirm comps first. Bid from RM396,900 up to RM571,000 - stop there.
@@ -56,6 +70,19 @@
 - ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
 - ⚠️ 52% discount is unusually deep - verify size, occupancy, arrears and title before trusting it
 - https://www.bplelonglist.com/auction/V3ExSHJMU20zeGg2SGRDZE5haklDZz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM405000
+
+## [B] Desa View Towers - Setapak
+- Reserve **RM204,200** (1,056 sqft, RM193.4 psf), auction 2026-12-09
+- **WAIT**: Targets not met at RM204,200. If unsold it should return at ~RM183,780, within your RM194,000 limit - you'll be alerted if it comes back cheaper and meets your targets.
+- ✅ Building rental yield ~6.4% (rent vs asking price of similar units)
+- ✅ Rent RM1,615 vs installment+maintenance RM1,330 -> 1.21x cover
+- ✅ 26% below market (valued on the cheaper 25% of similar units)
+- ✅ Round 4: reserve cut 27% from first auction
+- ⚠️ Building completed 1993 (33 years old)
+- ⚠️ 7 auctions in this building in 12 months - possible distress/oversupply
+- ⚠️ Auction-day deposit is 5% (not the usual 10%)
+- ⚠️ Walk-away price RM194,000 is BELOW reserve - targets not met at reserve
+- https://www.bplelonglist.com/auction/L0dqY2RwTnFUcElrYU5TNVBnM3VJdz09/Lelong-Auction-Apartment-in-Taman-Melawati-Kuala-Lumpur-for-RM204200
 
 ## [B] Sri Putramas II - Mont Kiara
 - Reserve **RM480,000** (1,292 sqft, RM371.5 psf), auction 2026-12-16
