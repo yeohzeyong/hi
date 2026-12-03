@@ -1,6 +1,6 @@
-# Auction shortlist - 02 Dec 2026
+# Auction shortlist - 03 Dec 2026
 
-8 listing(s) graded B or better out of 74 evaluated.
+7 listing(s) graded B or better out of 74 evaluated.
 
 ## [B] Westminster Park - Mont Kiara
 - Reserve **RM450,000** (1,098 sqft, RM409.8 psf), auction 2027-02-18
@@ -58,18 +58,6 @@
 - ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
 - ⚠️ 47% discount is unusually deep - verify size, occupancy, arrears and title before trusting it
 - https://www.bplelonglist.com/auction/RUoxY2dsOHd4S0s1a1B5RTFaTmVadz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM396900
-
-## [B] Sri Putramas II - Mont Kiara
-- Reserve **RM405,000** (1,109 sqft, RM365.2 psf), auction 2026-12-02
-- **VERIFY**: Numbers look good but data is thin or the discount looks too good - confirm comps first. Bid from RM405,000 up to RM647,000 - stop there.
-- ✅ Building rental yield ~5.1% (rent vs asking price of similar units)
-- ✅ Rent RM3,529 vs installment+maintenance RM2,184 -> 1.62x cover
-- ✅ 52% below market (valued on the cheaper 25% of similar units)
-- ✅ Headroom to bid up to RM647,000 (discount-limited)
-- ⚠️ 11 auctions in this building in 12 months - possible distress/oversupply
-- ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
-- ⚠️ 52% discount is unusually deep - verify size, occupancy, arrears and title before trusting it
-- https://www.bplelonglist.com/auction/V3ExSHJMU20zeGg2SGRDZE5haklDZz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM405000
 
 ## [B] Desa View Towers - Setapak
 - Reserve **RM204,200** (1,056 sqft, RM193.4 psf), auction 2026-12-09
