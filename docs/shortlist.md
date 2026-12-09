@@ -1,6 +1,6 @@
-# Auction shortlist - 08 Dec 2026
+# Auction shortlist - 09 Dec 2026
 
-7 listing(s) graded B or better out of 79 evaluated.
+8 listing(s) graded B or better out of 82 evaluated.
 
 ## [B] Westminster Park - Mont Kiara
 - Reserve **RM450,000** (1,098 sqft, RM409.8 psf), auction 2027-02-18
@@ -54,10 +54,21 @@
 - ✅ Round 2: reserve cut 35% from first auction
 - ✅ Headroom to bid up to RM571,000 (discount-limited)
 - ⚠️ Building rental yield ~4.6% (rent vs asking price of similar units)
-- ⚠️ 11 auctions in this building in 12 months - possible distress/oversupply
+- ⚠️ 13 auctions in this building in 12 months - possible distress/oversupply
 - ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
 - ⚠️ 47% discount is unusually deep - verify size, occupancy, arrears and title before trusting it
 - https://www.bplelonglist.com/auction/RUoxY2dsOHd4S0s1a1B5RTFaTmVadz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM396900
+
+## [B] Sri Putramas II - Mont Kiara
+- Reserve **RM388,800** (1,280 sqft, RM303.8 psf), auction 2027-03-03
+- **VERIFY**: Numbers look good but data is thin or the discount looks too good - confirm comps first. Bid from RM388,800 up to RM529,000 - stop there.
+- ✅ Rent RM3,047 vs installment+maintenance RM2,185 -> 1.39x cover
+- ✅ 45% below market (valued on the cheaper 25% of similar units)
+- ✅ Headroom to bid up to RM529,000 (discount-limited)
+- ⚠️ Building rental yield ~4.9% (rent vs asking price of similar units)
+- ⚠️ 13 auctions in this building in 12 months - possible distress/oversupply
+- ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
+- https://www.bplelonglist.com/auction/VmRCSnJEQ2YvTUZVMXpTcmRjTE04Zz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM388800
 
 ## [B] Desa View Towers - Setapak
 - Reserve **RM204,200** (1,056 sqft, RM193.4 psf), auction 2026-12-09
@@ -79,6 +90,6 @@
 - ✅ 32% below market (valued on the cheaper 25% of similar units)
 - ✅ Headroom to bid up to RM534,000 (discount-limited)
 - ⚠️ Building rental yield ~4.9% (rent vs asking price of similar units)
-- ⚠️ 11 auctions in this building in 12 months - possible distress/oversupply
+- ⚠️ 13 auctions in this building in 12 months - possible distress/oversupply
 - ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
 - https://www.bplelonglist.com/auction/SjN3WHpYbUhVYTNkUkd2WTgyQkZkUT09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM480000
