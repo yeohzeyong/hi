@@ -73,6 +73,8 @@
  ],
  "desa view towers, kuala lumpur": null,
  "desa view towers, taman melawati, kuala lumpur": null,
+ "desa villas condominium, kuala lumpur": null,
+ "desa villas condominium, setapak, kuala lumpur": null,
  "diamond regency, kuala lumpur": [
   3.196193,
   101.7055731
@@ -171,6 +173,10 @@
  ],
  "maxim sentul (on site is maxim citylights), kuala lumpur": null,
  "maxim sentul (on site is maxim citylights), setapak, kuala lumpur": null,
+ "mh platinum 2, setapak, kuala lumpur": [
+  3.1951708,
+  101.7231817
+ ],
  "mh platinum residence, kuala lumpur": [
   3.1984591,
   101.7046774
@@ -252,6 +258,8 @@
  "pv20 platinum lake condominium, setapak, kuala lumpur": null,
  "pv6 platinum hill condominium, kuala lumpur": null,
  "pv6 platinum hill condominium, taman melati utama, kuala lumpur": null,
+ "pv8 platinum hill comdominium, kuala lumpur": null,
+ "pv8 platinum hill comdominium, taman melati utama, kuala lumpur": null,
  "pv8 platinum hill condominium, kuala lumpur": null,
  "pv8 platinum hill condominium, taman melati utama, kuala lumpur": null,
  "residensi 222, setapak, kuala lumpur": [
@@ -496,6 +504,7 @@
  "unit no., blok b, jalan 1a, taman segar, 56100, kuala lumpur": null,
  "unit no., casa kiara (blk-b), jalan kiara 3, 50480 mont kiara, kuala lumpur": null,
  "unit no., desa view towers, blok 22, jalan 1/4a, off jalan genting klang, 53100, kuala lumpur": null,
+ "unit no., desa villas condominium, jalan 4/27e, section 10 wangsa maju, 53300, kuala lumpur": null,
  "unit no., diamond residence, jalan 4/50, off jalan gombak, 53000, kuala lumpur": null,
  "unit no., dover park, sri putramas condominium, jalan putramas 1, off jalan kuching, 51200, kuala lumpur": null,
  "unit no., idaman robertson, jalan robertson, 50150, kuala lumpur": null,
@@ -520,6 +529,7 @@
  "unit no., pv20 platinum lake condominium, jalan usahawan 2, off jalan genting klang, setapak, 53200, kuala lumpur": null,
  "unit no., pv6 platinum hill condominium, jalan melati utama, taman melati utama, 53100, kuala lumpur": null,
  "unit no., pv6 platinum hill condominium, no. 3, jalan melati 3, taman melati utama, 53100 setapak, kuala lumpur": null,
+ "unit no., pv8 platinum hill comdominium, blok c, jalan melati utama, taman melati utama, 53100, kuala lumpur": null,
  "unit no., residensi altris, jalan wangsa kuarza, wangsa maju, 53300, kuala lumpur": null,
  "unit no., residensi ascenda no. 3, jalan arena 1, setapak, 53200, kuala lumpur": null,
  "unit no., residensi ascenda, jalan arena 1, setapak, 53200, kuala lumpur": null,
@@ -545,6 +555,7 @@
  "unit no., royal tower, mont' kiara palma, jalan kiara, mont' kiara, 50480, kuala lumpur": null,
  "unit no., sri putramas ii (royal domain), no. 1, jalan putramas, off jalan kuching, 51200, kuala lumpur": null,
  "unit no., sunway mont residences (residensi mont), no. 16, jalan kiara 5, 50480 mont kiara, kuala lumpur": null,
+ "unit no., the loft service apartment, kompleks danau kota, taman zeta @ zetapark, 67, jalan taman lbu kota, setapak, 53300, kuala lumpur": null,
  "unit no., the loft service apartment, kompleks danau kota, taman zeta @ zetapark, jalan taman ibu kota, 53300, kuala lumpur": null,
  "unit no., tingkat 18, villa wangsamas condominium, blok j, jalan seri wangsa 2, wangsa maju, 53300, kuala lumpur": null,
  "unit no., titiwangsa sentral condominium, no. 1, jalan chemur, 50400, kuala lumpur": null,
