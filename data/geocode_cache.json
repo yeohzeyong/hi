@@ -9,6 +9,11 @@
  "28th floor, mont kiara, kuala lumpur": null,
  "almaspuri condominium, kuala lumpur": null,
  "almaspuri condominium, mont kiara, kuala lumpur": null,
+ "alpha villa apartment, kuala lumpur": [
+  3.2007911,
+  101.7356838
+ ],
+ "alpha villa apartment, setapak, kuala lumpur": null,
  "amansuri city sentral, bandar sri permaisuri, kuala lumpur": null,
  "amansuri city sentral, kuala lumpur": null,
  "anggunpuri condominium, dutamas, kuala lumpur": null,
@@ -204,6 +209,8 @@
  "no. e-13-01 , kondominium concerto kiara utara, no. 1, jalan dutamas orkid, segambut, 51200 kuala lumpur": null,
  "oakwood park sri putramas condominium, dutamas, kuala lumpur": null,
  "oakwood park sri putramas condominium, kuala lumpur": null,
+ "oakwood park, dutamas, kuala lumpur": null,
+ "oakwood park, kuala lumpur": null,
  "pangsapuri aston kiara 3, kuala lumpur": null,
  "pangsapuri aston kiara 3, mont kiara, kuala lumpur": null,
  "pangsapuri damai vista, cheras, kuala lumpur": null,
@@ -241,6 +248,10 @@
   101.7156384
  ],
  "platinum lake condominium, taman danau kota, kuala lumpur": null,
+ "platinum lake, setapak, kuala lumpur": [
+  3.200966,
+  101.7156384
+ ],
  "plaza klts, kuala lumpur": null,
  "plaza klts, setapak, kuala lumpur": null,
  "prima duta condominium, dutamas, kuala lumpur": null,
@@ -488,6 +499,7 @@
  "unit no., block a, residensi bennington, no. 1, jalan arena 1, setapak, 53200, kuala lumpur": null,
  "unit no., block a2, condo bukit cheras, jalan bukit cheras 18, taman bukit cheras, 56000, kuala lumpur": null,
  "unit no., block b, apartment servis j.dupion, no. 1, jalan sembilang, 56000, kuala lumpur": null,
+ "unit no., block b, oakwood park, sri putramas condominium, jalan putramas 1, off jalan kuching, 51200, kuala lumpur": null,
  "unit no., block b, pangsapuri damai vista, jalan damai perdana 1/1, 56000, kuala lumpur": null,
  "unit no., block b, residensi m adora, jalan wangsa melawati 1, 53300, kuala lumpur": null,
  "unit no., block b1, royal domain sri putramas ii condominium, no.1, jalan putramas, off jalan kuching, 51200, kuala lumpur": null,
