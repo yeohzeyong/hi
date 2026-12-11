@@ -1,0 +1,8 @@
+-r requirements.txt
+# Google Flights scraper (one-person project: versions pinned on purpose,
+# and on GitHub it runs in a job that holds no secrets)
+fast-flights==3.1.0
+primp==2.0.2
+protobuf==7.37.0
+selectolax==1.0.2
+typing_extensions==4.16.0   # fast-flights 3.1.0 needs it but does not declare it

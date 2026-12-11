@@ -19,21 +19,35 @@ origins:
     # one hotel night if the flight leaves early). Set to 0 if you live in SG/JB.
     extra_cost_per_person: 150
 
-# Destination city codes (any airport in the city is accepted)
+# Destinations: city code (for the fare cache) and the airports Google
+# Flights is asked about (one request each, so keep the list short)
 destinations:
-  - {code: TYO, name: Tokyo,   country: Japan, climate: tokyo}
-  - {code: OSA, name: Osaka,   country: Japan, climate: osaka}
-  - {code: SPK, name: Sapporo, country: Japan, climate: sapporo}
-  - {code: FUK, name: Fukuoka, country: Japan, climate: fukuoka}
-  - {code: SEL, name: Seoul,   country: Korea, climate: seoul}
-  - {code: PUS, name: Busan,   country: Korea, climate: busan}
-  - {code: CJU, name: Jeju,    country: Korea, climate: jeju}
+  - {code: TYO, name: Tokyo,   country: Japan, climate: tokyo,   airports: [NRT, HND]}
+  - {code: OSA, name: Osaka,   country: Japan, climate: osaka,   airports: [KIX]}
+  - {code: SPK, name: Sapporo, country: Japan, climate: sapporo, airports: [CTS]}
+  - {code: FUK, name: Fukuoka, country: Japan, climate: fukuoka, airports: [FUK]}
+  - {code: SEL, name: Seoul,   country: Korea, climate: seoul,   airports: [ICN]}
+  - {code: PUS, name: Busan,   country: Korea, climate: busan,   airports: [PUS]}
+  - {code: CJU, name: Jeju,    country: Korea, climate: jeju,    airports: [CJU]}
+
+# Where prices come from, in order. "auto": with TRAVELPAYOUTS_TOKEN set, the
+# fare cache finds cheap dates and Google Flights re-prices the best ones live
+# for your family; without a token, Google Flights alone samples dates.
+# Other choices: google, travelpayouts.
+source: auto
+
+google:
+  dates_per_route_month: 2      # date pairs tried per city, origin and month, per run
+  prefer_departure_weekdays: [4, 5]   # Fri, Sat (0 = Monday)
+  departure_hours: null         # e.g. [7, 22] to skip red-eye departures with kids
+  delay_seconds: 2              # pause between requests: be polite, avoid blocks
+  verify_top: 15                # with a token: how many cache finds to re-price live
 
 search:
   months_ahead: 12          # scan this many months from today
   nights_min: 6
   nights_max: 11
-  max_transfers: 1          # each way. 0 = direct only
+  max_transfers: 0          # 0 = direct flights only (your choice). 1 = allow one stop
   # A month is scanned for a city only when its weather (no festival bonus)
   # scores at least this much and it is neither too cold, too hot nor rainy.
   min_weather_score: 70
@@ -52,8 +66,9 @@ budget_extras_per_person:
   meals: 80            # one meal each way on a 6-7 h flight
   seats: 100           # so the family sits together
 
-# IATA codes treated as budget airlines
+# IATA codes and names treated as budget airlines
 budget_airlines: [AK, D7, FD, Z2, TR, 7C, TW, LJ, BX, RS, MM, GK, ZG, IJ, 5J, VJ, ZE, YP]
+budget_airline_names: [AirAsia, Scoot, Jeju Air, "T'way", Jin Air, Air Busan, Air Seoul, Peach, Jetstar, ZIPAIR, Spring Japan, Cebu, VietJet, Eastar, Air Premia]
 
 # Busy periods: fares go up and places are crowded. Any trip that overlaps one
 # loses `penalty` comfort points and is flagged. Dates are approximate:
@@ -71,12 +86,44 @@ peaks:
   - {name: "MY/SG year-end school holidays",    start: 2027-11-20, end: 2027-12-31, penalty: 10, where: all}
   - {name: "Japan New Year",                    start: 2027-12-28, end: 2028-01-04, penalty: 15, where: Japan}
 
-# When `watch` sends an alert (see README: runs every 3 hours on GitHub)
+# When `watch` tells you to buy (see README: runs every 6 hours on GitHub).
+# A buy message needs BOTH a cheap price (vs the baseline) AND a valuable trip.
 alerts:
-  budget_family_total: 6000   # RM for the whole family, all-in. Anything at or under this alerts
-  below_typical: 0.15         # or: 15% under the usual price for that route + month
-  new_low: 0.05               # or: 5% under the lowest price seen before
-  min_samples: 4              # scans needed before "usual" and "lowest" count
-  min_comfort: 75             # never alert for unpleasant weather or very busy dates
-  realert_drop: 0.05          # tell me again about the same trip only if it drops 5% more
+  # "Valuable": all of these must hold
+  min_comfort_buy: 80         # weather comfort out of 100, after busy-period penalties
+  max_stops_buy: 0            # direct flights only
+  min_convenience_buy: 50
+  # "Cheap": compared with the baseline for that origin, city and month
+  min_samples: 8              # scans before a route-month's own history is trusted (~2 days)
+  cheap_min_under: 0.10       # BUY: in the cheapest 25% seen AND 10%+ under normal
+  promo_pct_min_under: 0.15   # BUY NOW: in the cheapest 10% seen AND 15%+ under normal...
+  promo_min_under: 0.25       # ...or 25%+ under normal
+  buy_soon_days: 60           # inside this, a fair price is worth taking
+  budget_family_total: 9000   # never alert above this (RM, whole family, all-in)...
+  error_fare: 0.40            # ...unless it is 40%+ under normal: possible mistake fare
+  # Promotions: one airline 20%+ under normal on 3+ routes/months in one scan
+  promo_min_routes: 3
+  promo_min_discount: 0.20
+  # Anti-spam
+  min_comfort: 75
+  realert_drop: 0.05          # same trip, or same route+month within a week, only if 5% cheaper again
   max_alerts_per_run: 5
+
+# Starting baseline, used only until real prices have been collected.
+# Rough typical price PER PERSON, return, all-in (fare + 20 kg bag), MYR, for a
+# direct flight in an ordinary month. Replaced automatically by your own price
+# history after a few days, or right away with `baseline --bootstrap`.
+baseline_guess:
+  per_person: {TYO: 1900, OSA: 1800, SPK: 2200, FUK: 2000, SEL: 1700, PUS: 1900, CJU: 1800}
+
+# How much dearer each month usually is (school holidays, blossoms, autumn).
+# Used to scale the guess and to borrow other months' history for a route.
+season_price_factor: {1: 0.95, 2: 0.95, 3: 1.05, 4: 1.15, 5: 0.95, 6: 1.0, 7: 1.0, 8: 1.05, 9: 0.9, 10: 1.1, 11: 1.15, 12: 1.3}
+
+# Recurring sales worth watching (dates vary every year: check before relying
+# on them). Mentioned in the weekly digest in and just before these months.
+sale_calendar:
+  - {name: MATTA Fair (Kuala Lumpur travel fair), months: [3, 9], note: "Airlines sell fair-only fares; usually March and Aug/Sept, check matta.org.my."}
+  - {name: NATAS Travel Fair (Singapore), months: [2, 3, 8, 9], note: "Usually Feb/Mar and Aug/Sept, check natas.travel."}
+  - {name: 11.11 / 12.12 online sales, months: [11, 12], note: "Many airlines run one-day promos on these dates."}
+  - {name: AirAsia / Scoot seat sales, months: [], note: "Several times a year at short notice; the promo detector catches them."}

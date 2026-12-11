@@ -1,21 +1,32 @@
-"""python -m flightscan seasons | scan [--demo] | watch [--demo] [--every MIN]"""
+"""Family flight scanner.
+
+  python -m flightscan seasons                  which months are comfortable
+  python -m flightscan scan [--demo]            find and rank trips, buy/wait verdicts
+  python -m flightscan watch [--demo]           scan + update baseline + alerts
+  python -m flightscan baseline [--bootstrap]   show (or seed) the price baseline
+"""
 
 from __future__ import annotations
 
 import argparse
 import copy
+import json
+import os
 import sys
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import yaml
 
+from .baseline import baseline_for, cheap_under, month_name, promo_under
 from .climate import comfortable_months
-from .providers import DemoProvider, ProviderError, TravelpayoutsProvider
+from .providers import (DemoProvider, Fare, GoogleFlightsProvider, ProviderError,
+                        TravelpayoutsProvider)
 from .report import google_flights_link, print_seasons, print_trips, write_html
 from .scoring import build_trip, rank
-from .watch import find_deals, format_alert, load_history, save_history, send, update_history
+from .watch import (find_deals, format_alert, format_digest, format_promo, health_messages,
+                    judge, load_history, new_promos, save_history, send, update_history)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -52,94 +63,203 @@ def plan_searches(cfg: dict, months: list[str], origins: list[str], cities: list
     return jobs
 
 
-def run_scan(args, cfg):
-    """Search every comfortable route-month. Returns (trips, months, provider) or None."""
+def _apply_args(args, cfg):
+    if getattr(args, "adults", None) is not None:
+        cfg["party"]["adults"] = args.adults
+    if getattr(args, "children", None) is not None:
+        cfg["party"]["children"] = args.children
+    if getattr(args, "allow_stops", False):
+        cfg["search"]["max_transfers"] = 1
+        cfg.setdefault("alerts", {})["max_stops_buy"] = 1
+
+
+def _months_and_jobs(args, cfg):
     s = cfg["search"]
     months = args.months or upcoming_months(s.get("months_ahead", 12))
     origins = args.origins or list(cfg["origins"])
     cities = [c.upper() if len(c) == 3 else c.lower() for c in (args.cities or [])] or None
-    if args.adults is not None:
-        cfg["party"]["adults"] = args.adults
-    if args.children is not None:
-        cfg["party"]["children"] = args.children
+    return months, plan_searches(cfg, months, origins, cities)
 
-    if args.demo:
-        provider = DemoProvider((s["nights_min"], s["nights_max"]))
-    else:
+
+def _google_available() -> bool:
+    try:
+        import fast_flights  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def fetch_fares(args, cfg) -> dict | None:
+    """Collect raw fares. Returns {"fares", "months", "provider", "health"}."""
+    s = cfg["search"]
+    max_t = s.get("max_transfers", 0)
+    months, jobs = _months_and_jobs(args, cfg)
+    source = "demo" if args.demo else (args.source or cfg.get("source", "auto"))
+    token = os.environ.get("TRAVELPAYOUTS_TOKEN")
+    print(f"Scanning {len(jobs)} comfortable route-months "
+          f"({'direct only' if max_t == 0 else f'up to {max_t} stop'}) via {source} …")
+
+    def run(provider):
+        out = []
+        for origin, dest, month in jobs:
+            try:
+                out += provider.search(origin, dest["code"], month, max_t)
+            except Exception as e:  # keep going with the other routes
+                print(f"  ! {origin}-{dest['code']} {month}: {e}", file=sys.stderr)
+        return out
+
+    health = None
+    if source == "demo":
+        fares, name = run(DemoProvider((s["nights_min"], s["nights_max"]))), "demo"
+    elif source == "travelpayouts" or (source == "auto" and token):
         try:
-            provider = TravelpayoutsProvider()
+            fares = run(TravelpayoutsProvider())
         except ProviderError as e:
             print(e, file=sys.stderr)
             return None
-
-    jobs = plan_searches(cfg, months, origins, cities)
-    print(f"Scanning {len(jobs)} route-months with comfortable weather "
-          f"({', '.join(origins)} → {len({j[1]['code'] for j in jobs})} cities) …")
-    trips, failures = [], 0
-    for origin, dest, month in jobs:
-        try:
-            fares = provider.search(origin, dest["code"], month, s.get("max_transfers", 1))
-        except Exception as e:  # keep scanning other routes
-            failures += 1
-            print(f"  ! {origin}-{dest['code']} {month}: {e}", file=sys.stderr)
-            continue
-        for f in fares:
-            if not (s["nights_min"] <= f.nights <= s["nights_max"]):
-                continue
-            if max(f.transfers_out, f.transfers_back) > s.get("max_transfers", 1):
-                continue
-            trips.append(build_trip(f, dest, cfg))
-
-    if failures and not trips:
-        print("Every search failed - check the token and your internet connection.", file=sys.stderr)
+        name = "travelpayouts"
+        if source == "auto" and _google_available():
+            fares, health = _verify_with_google(fares, cfg)
+            name = "travelpayouts + google"
+    elif source in ("google", "auto"):
+        if not _google_available():
+            print("No price source: install fast-flights (pip install -r requirements-scan.txt) "
+                  "for Google Flights, or set TRAVELPAYOUTS_TOKEN, or run with --demo.",
+                  file=sys.stderr)
+            return None
+        g = GoogleFlightsProvider(cfg)
+        fares, name, health = run(g), "google", g.health.to_dict()
+    else:
+        print(f"Unknown source {source!r}", file=sys.stderr)
         return None
-    return rank(trips, cfg["weights"]), months, provider
+    return {"fares": fares, "months": months, "provider": name, "health": health}
 
 
-def _write_report(args, cfg, trips, months, provider):
-    out = Path(args.out)
-    write_html(out, trips, cfg, months, provider.name, cfg["search"].get("min_weather_score", 70))
-    print(f"\nReport: {out.resolve()}")
+def _verify_with_google(fares: list[Fare], cfg: dict):
+    """Stage 2: re-price the best cache finds live, for the exact family."""
+    dests = {d["code"]: d for d in cfg["destinations"]}
+    trips = rank([build_trip(f, dests[f.destination], cfg) for f in fares
+                  if f.destination in dests], cfg["weights"])
+    g = GoogleFlightsProvider(cfg)
+    seen, verified, done = set(), [], set()
+    for t in trips:
+        f = t.fare
+        key = (f.origin, f.destination, f.depart, f.ret)
+        if key in seen:
+            continue
+        seen.add(key)
+        live = g.price(f.origin, f.destination, f.depart, f.ret, cfg["search"].get("max_transfers", 0))
+        if live:
+            verified += live
+            done.add(key)
+        if len(seen) >= cfg.get("google", {}).get("verify_top", 15) or g.gave_up:
+            break
+    rest = [f for f in fares if (f.origin, f.destination, f.depart, f.ret) not in done]
+    print(f"  Google Flights re-priced {len(done)} of the best {len(seen)} dates live")
+    return verified + rest, g.health.to_dict()
 
+
+def to_trips(fares: list[Fare], cfg: dict):
+    s = cfg["search"]
+    dests = {d["code"]: d for d in cfg["destinations"]}
+    trips = []
+    for f in fares:
+        if f.destination not in dests:
+            continue
+        if not (s["nights_min"] <= f.nights <= s["nights_max"]):
+            continue
+        if max(f.transfers_out, f.transfers_back) > s.get("max_transfers", 0):
+            continue
+        trips.append(build_trip(f, dests[f.destination], cfg))
+    return rank(trips, cfg["weights"])
+
+
+def save_scan(path: Path, scan: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({**scan, "fares": [f.to_dict() for f in scan["fares"]],
+                                "scanned_at": datetime.now(timezone.utc).isoformat()}),
+                    encoding="utf-8")
+
+
+def load_scan(path: Path) -> dict:
+    d = json.loads(path.read_text(encoding="utf-8"))
+    d["fares"] = [Fare.from_dict(f) for f in d["fares"]]
+    return d
+
+
+def _history_path(args) -> Path:
+    if getattr(args, "history", None):
+        return Path(args.history)
+    return ROOT / ("output/demo_history.json" if getattr(args, "demo", False) else "data/price_history.json")
+
+
+def _get_scan(args, cfg):
+    if getattr(args, "from_file", None):
+        return load_scan(Path(args.from_file))
+    scan = fetch_fares(args, cfg)
+    if scan and getattr(args, "save", None):
+        save_scan(Path(args.save), scan)
+        print(f"Saved {len(scan['fares'])} fares to {args.save}")
+    return scan
+
+
+# -------------------------------------------------------------- commands
 
 def cmd_scan(args, cfg) -> int:
-    res = run_scan(args, cfg)
-    if res is None:
+    _apply_args(args, cfg)
+    scan = _get_scan(args, cfg)
+    if scan is None:
         return 1
-    trips, months, provider = res
-    if args.demo:
+    if args.save and args.no_report:
+        return 0
+    trips = to_trips(scan["fares"], cfg)
+    hist = load_history(_history_path(args))
+    bases = judge(trips, hist, cfg)
+    if scan["provider"] == "demo":
         print("\n*** DEMO DATA - made-up prices, do not book from these ***")
     print_trips(trips, cfg["party"], args.top)
-    _write_report(args, cfg, trips, months, provider)
+    write_html(Path(args.out), trips, cfg, scan["months"], scan["provider"],
+               cfg["search"].get("min_weather_score", 70), hist=hist, bases=bases)
+    print(f"\nReport: {Path(args.out).resolve()}")  # scan
     return 0
 
 
 def watch_once(args, cfg) -> int:
-    res = run_scan(args, cfg)
-    if res is None:
+    _apply_args(args, cfg)
+    scan = _get_scan(args, cfg)
+    if scan is None:
         return 1
-    trips, months, provider = res
-    hist_path = Path(args.history or (ROOT / ("output/demo_history.json" if args.demo
-                                               else "data/price_history.json")))
+    trips = to_trips(scan["fares"], cfg)
+    hist_path = _history_path(args)
     hist = load_history(hist_path)
-    deals = find_deals(trips, hist, cfg.get("alerts", {}))
-    update_history(trips, hist, deals)
+
+    msgs = health_messages(hist, scan.get("health"))
+    bases = judge(trips, hist, cfg)
+    deals = find_deals(trips, hist, cfg)
+    promos = new_promos(trips, hist, bases, cfg)
+    party = cfg["party"]
+    msgs += [format_promo(p, party, google_flights_link(p.best, party)) for p in promos]
+    msgs += [format_alert(d, party, google_flights_link(d.trip, party), cfg.get("alerts"))
+             for d in deals]
+    if args.digest and trips:
+        msgs.append(format_digest(trips, hist, cfg))
+    update_history(trips, hist, deals, promos)
     save_history(hist_path, hist)
 
-    party = cfg["party"]
-    msgs = [format_alert(d, party, google_flights_link(d.trip, party)) for d in deals]
-    if args.demo:
+    if scan["provider"] == "demo":
         msgs = ["[DEMO - made-up price]\n" + m for m in msgs]
     status = send(msgs)
-    print(f"{len(trips)} trips checked, {len(deals)} deal(s): {status}")
-    _write_report(args, cfg, trips, months, provider)
+    print(f"{len(trips)} trips checked · {len(deals)} buy alert(s) · {len(promos)} promotion(s): {status}")
+    write_html(Path(args.out), trips, cfg, scan["months"], scan["provider"],
+               cfg["search"].get("min_weather_score", 70), hist=hist, bases=bases)
+    print(f"Report: {Path(args.out).resolve()}")
     return 0
 
 
 def cmd_watch(args, cfg) -> int:
     if not args.every:
         return watch_once(args, cfg)
-    while True:  # run on your own PC: python -m flightscan watch --every 180
+    while True:  # on your own PC: python -m flightscan watch --every 360
         try:
             watch_once(args, copy.deepcopy(cfg))
         except Exception as e:  # never let one bad run stop the watcher
@@ -148,46 +268,102 @@ def cmd_watch(args, cfg) -> int:
         time.sleep(args.every * 60)
 
 
+def cmd_baseline(args, cfg) -> int:
+    hist_path = _history_path(args)
+    hist = load_history(hist_path)
+    months, jobs = _months_and_jobs(args, cfg)
+    if args.bootstrap:
+        n = bootstrap(hist, cfg, jobs)
+        save_history(hist_path, hist)
+        print(f"Seeded the baseline for {n} route-months from the fare cache.")
+    print(f"\nPrice baseline · family total, MYR · {cfg['party']['adults']} adults + "
+          f"{cfg['party']['children']} children · direct only\n")
+    print(f"{'route':<11}{'month':<10}{'normal':>9}{'cheap <':>9}{'promo <':>9}  {'from':<11}{'scans':>5}")
+    for origin, dest, month in jobs:
+        b = baseline_for(hist, cfg, origin, dest["code"], month)
+        if b:
+            rules = cfg.get("alerts", {})
+            print(f"{origin + '→' + dest['code']:<11}{month_name(month):<10}{b.median:>9,.0f}"
+                  f"{cheap_under(b, rules):>9,.0f}{promo_under(b, rules):>9,.0f}  "
+                  f"{b.source:<11}{b.samples:>5}")
+    return 0
+
+
+def bootstrap(hist: dict, cfg: dict, jobs) -> int:
+    """Seed with the fare cache's cheapest price per month for the next year."""
+    tp = TravelpayoutsProvider()
+    dests = {d["code"]: d for d in cfg["destinations"]}
+    wanted = {(o, d["code"], m) for o, d, m in jobs}
+    n = 0
+    for origin, code in sorted({(o, c) for o, c, _ in wanted}):
+        for month, fare in tp.monthly_lows(origin, code, cfg["search"].get("max_transfers", 0)).items():
+            if (origin, code, month) not in wanted:
+                continue
+            t = build_trip(fare, dests[code], cfg)
+            hist["bootstrap"][f"{origin}-{code}-{month}"] = {
+                "family_total": t.family_total, "airline": fare.airline,
+                "at": datetime.now(timezone.utc).isoformat(timespec="minutes")}
+            n += 1
+    return n
+
+
 def cmd_seasons(args, cfg) -> int:
     print_seasons(cfg["destinations"], cfg["search"].get("min_weather_score", 70))
     if args.out:
-        out = Path(args.out)
-        write_html(out, [], cfg, [], "none (weather only)",
+        write_html(Path(args.out), [], cfg, [], "none (weather only)",
                    cfg["search"].get("min_weather_score", 70))
-        print(f"Report: {out.resolve()}")
+        print(f"Report: {Path(args.out).resolve()}")
     return 0
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="flightscan", description=__doc__)
+    p = argparse.ArgumentParser(prog="flightscan", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=str(ROOT / "config.yaml"))
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sp = sub.add_parser("seasons", help="show which months are comfortable (no prices)")
     sp.add_argument("--out", help="also write an HTML weather guide here")
 
-    def scan_args(sc):
-        sc.add_argument("--demo", action="store_true", help="made-up fares, no token needed")
+    def common(sc):
+        sc.add_argument("--demo", action="store_true", help="made-up fares, no internet needed")
+        sc.add_argument("--source", choices=["auto", "google", "travelpayouts"])
         sc.add_argument("--months", nargs="+", metavar="YYYY-MM")
         sc.add_argument("--origins", nargs="+", choices=["KUL", "SIN"])
         sc.add_argument("--cities", nargs="+", help="e.g. TYO SEL or tokyo seoul")
         sc.add_argument("--adults", type=int)
         sc.add_argument("--children", type=int)
+        sc.add_argument("--allow-stops", action="store_true", help="also allow one-stop flights")
+        sc.add_argument("--history", help="price history file (default data/price_history.json)")
+        sc.add_argument("--save", metavar="FILE", help="save the raw fares as JSON")
+        sc.add_argument("--from", dest="from_file", metavar="FILE",
+                        help="use fares saved with --save instead of searching")
         sc.add_argument("--out", default=str(ROOT / "output" / "report.html"))
 
-    sc = sub.add_parser("scan", help="find and rank flights")
-    scan_args(sc)
+    sc = sub.add_parser("scan", help="find and rank flights with buy/wait verdicts")
+    common(sc)
     sc.add_argument("--top", type=int, default=15)
+    sc.add_argument("--no-report", action="store_true", help="with --save: only fetch")
 
-    sw = sub.add_parser("watch", help="scan, remember prices, alert on cheap flights")
-    scan_args(sw)
+    sw = sub.add_parser("watch", help="scan, update the baseline, alert when to buy")
+    common(sw)
+    sw.add_argument("--digest", action="store_true", help="also send the weekly digest")
     sw.add_argument("--every", type=int, metavar="MINUTES",
                     help="keep running and scan again every N minutes")
-    sw.add_argument("--history", help="price history file (default data/price_history.json)")
+
+    sb = sub.add_parser("baseline", help="show the price baseline per route and month")
+    sb.add_argument("--bootstrap", action="store_true",
+                    help="seed it from the fare cache (needs TRAVELPAYOUTS_TOKEN)")
+    sb.add_argument("--months", nargs="+", metavar="YYYY-MM")
+    sb.add_argument("--origins", nargs="+", choices=["KUL", "SIN"])
+    sb.add_argument("--cities", nargs="+")
+    sb.add_argument("--history")
+    sb.add_argument("--demo", action="store_true", help="use the demo history file")
 
     args = p.parse_args(argv)
     cfg = load_config(Path(args.config))
-    return {"scan": cmd_scan, "seasons": cmd_seasons, "watch": cmd_watch}[args.cmd](args, cfg)
+    return {"scan": cmd_scan, "seasons": cmd_seasons, "watch": cmd_watch,
+            "baseline": cmd_baseline}[args.cmd](args, cfg)
 
 
 if __name__ == "__main__":

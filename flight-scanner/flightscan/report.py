@@ -7,6 +7,7 @@ from datetime import date
 from urllib.parse import quote
 
 from .climate import MONTHS, comfort
+from .baseline import cheap_under, promo_under
 from .scoring import Trip, month_label
 
 FEEL_COLORS = {
@@ -22,6 +23,8 @@ FEEL_COLORS = {
 
 
 def google_flights_link(t: Trip, party: dict) -> str:
+    if t.fare.source == "google" and t.fare.link:
+        return t.fare.link   # the exact search: family, direct, these dates
     q = (f"Flights from {t.fare.origin} to {t.fare.destination} on {t.fare.depart} "
          f"through {t.fare.ret} for {party['adults']} adults and {party['children']} children")
     return "https://www.google.com/travel/flights?q=" + quote(q)
@@ -29,6 +32,15 @@ def google_flights_link(t: Trip, party: dict) -> str:
 
 def money(x: float) -> str:
     return f"RM {x:,.0f}"
+
+
+def _action(t: Trip) -> str:
+    return t.verdict.action if t.verdict else "-"
+
+
+VERDICT_STYLE = {"BUY NOW": ("#1d7a43", "#fff"), "BUY": ("#2f9e5b", "#fff"),
+                 "BUY SOON": ("#f2b950", "#3a2600"), "WAIT": ("#e8eef7", "#1f4f86"),
+                 "SKIP": ("#eee", "#61656e"), "-": ("#eee", "#61656e")}
 
 
 # ------------------------------------------------------------------ terminal
@@ -55,7 +67,7 @@ def print_trips(trips: list[Trip], party: dict, limit: int = 15) -> None:
     print(f"\nTop {min(limit, len(trips))} trips by value "
           f"({party['adults']} adults, {party['children']} children)\n")
     hdr = (f"{'#':>2} {'value':>5}  {'route':<9} {'city':<8} {'dates':<24} {'air':<3} "
-           f"{'stops':>5} {'family total':>13} {'/person':>9} {'comfort':>7}  notes")
+           f"{'stops':>5} {'family total':>13} {'/person':>9} {'comfort':>7}  {'verdict':<9} notes")
     print(hdr)
     print("-" * len(hdr))
     for i, t in enumerate(trips[:limit], 1):
@@ -64,7 +76,7 @@ def print_trips(trips: list[Trip], party: dict, limit: int = 15) -> None:
         print(f"{i:>2} {t.value:>5.1f}  {f.origin}-{f.destination:<5} {t.city:<8} "
               f"{f.depart:%d %b}-{f.ret:%d %b %Y} {f'({f.nights}n)':<5} {f.airline:<3} "
               f"{f.transfers_out}/{f.transfers_back:<3} {money(t.family_total):>13} "
-              f"{money(t.per_person):>9} {t.comfort:>7}  {notes}")
+              f"{money(t.per_person):>9} {t.comfort:>7}  {_action(t):<9} {notes}")
     print("\nfamily total = all fares + budget-airline extras (bags, meals, seats) "
           "+ getting to the airport")
 
@@ -118,7 +130,13 @@ def _trip_rows(trips: list[Trip], party: dict) -> str:
     out = []
     for i, t in enumerate(trips, 1):
         f = t.fare
-        tags = "".join(f"<span class='tag'>{html.escape(x)}</span>" for x in t.tags)
+        bg, fg = VERDICT_STYLE.get(_action(t), VERDICT_STYLE["-"])
+        v = t.verdict
+        tags = (f"<span class='tag' style='background:{bg};color:{fg};font-weight:600'>{_action(t)}</span>"
+                if v else "")
+        if v:
+            tags += f"<span class='muted'>{html.escape('; '.join(v.reasons))}</span><br>"
+        tags += "".join(f"<span class='tag'>{html.escape(x)}</span>" for x in t.tags)
         tags += "".join(f"<span class='tag busy'>busy: {html.escape(p)}</span>" for p in t.peaks)
         links = f"<a href='{google_flights_link(t, party)}' target='_blank' rel='noopener'>Google Flights</a>"
         if f.link:
@@ -168,8 +186,71 @@ def _matrix(trips: list[Trip], dests: list[dict], months: list[str]) -> str:
             f"(greener = cheaper). Blank = too cold/hot/rainy, so not scanned, or no fare found.</p></div>")
 
 
+def _gauge(current: float | None, b, rules: dict) -> str:
+    """Where the price sits: promo | cheap | fair | pricey, with a marker."""
+    pu, cu = promo_under(b, rules), cheap_under(b, rules)
+    lo, hi = b.median * 0.6, b.median * 1.3
+    span = hi - lo
+
+    def x(v):
+        return max(0.0, min(100.0, (v - lo) / span * 100))
+    bands = [("#1d7a43", lo, pu), ("#7cc48f", pu, cu),
+             ("#e9e5d6", cu, b.median * 1.05), ("#f0b7a9", b.median * 1.05, hi)]
+    rects = "".join(f"<rect x='{x(a):.1f}%' y='4' width='{max(0, x(c) - x(a)):.1f}%' height='10' fill='{col}'/>"
+                    for col, a, c in bands)
+    mark = (f"<rect x='{x(current) - 0.6:.1f}%' y='0' width='1.2%' height='18' fill='#1b1d21'/>"
+            if current else "")
+    return f"<svg width='160' height='18' role='img'>{rects}{mark}</svg>"
+
+
+def _spark(samples: list) -> str:
+    vals = [s[1] for s in samples][-60:]
+    if len(vals) < 2:
+        return ""
+    lo, hi = min(vals), max(vals)
+    rng = (hi - lo) or 1
+    pts = " ".join(f"{i / (len(vals) - 1) * 118 + 1:.1f},{17 - (v - lo) / rng * 15:.1f}"
+                   for i, v in enumerate(vals))
+    return (f"<svg width='120' height='18'><polyline points='{pts}' fill='none' "
+            f"stroke='#2f6fb2' stroke-width='1.5'/></svg>")
+
+
+def _baseline_table(trips: list[Trip], hist: dict, bases: dict, rules: dict) -> str:
+    if not bases:
+        return ""
+    best: dict = {}
+    for t in trips:
+        if t.route_key not in best or t.family_total < best[t.route_key].family_total:
+            best[t.route_key] = t
+    rows = []
+    for key in sorted(bases, key=lambda k: (k.split("-", 2)[2], k)):
+        b = bases[key]
+        if not b:
+            continue
+        o, c, m = key.split("-", 2)
+        t = best.get(key)
+        cur = t.family_total if t else None
+        samples = hist.get("routes", {}).get(key, {}).get("samples", []) if hist else []
+        rows.append(
+            f"<tr><td>{o} → {c}</td><td>{month_label(m)}</td>"
+            f"<td class='num'>{money(b.median)}</td><td class='num'>{money(cheap_under(b, rules))}</td>"
+            f"<td class='num'>{money(promo_under(b, rules))}</td>"
+            f"<td class='num'><b>{money(cur) if cur else '–'}</b></td>"
+            f"<td>{_gauge(cur, b, rules)}</td><td>{_action(t) if t else '–'}</td>"
+            f"<td>{_spark(samples)}</td>"
+            f"<td class='muted'>{b.source} · {b.confidence}</td></tr>")
+    return ("<div class='card'><table><tr><th>Route</th><th>Month</th><th class='num'>Normal</th>"
+            "<th class='num'>Cheap under</th><th class='num'>Promo under</th><th class='num'>Now</th>"
+            "<th>Where it sits</th><th>Verdict</th><th>Trend</th><th>Baseline from</th></tr>"
+            + "".join(rows) + "</table><p class='muted'>Family totals, all-in. Gauge: dark green = "
+            "promotion level, light green = cheap, beige = normal, pink = expensive; the black mark is "
+            "today's cheapest. Baseline from history (your own scans) is the most reliable; "
+            "a guess is replaced as soon as real prices are collected.</p></div>")
+
+
 def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: str,
-               min_weather: int, limit: int = 25) -> None:
+               min_weather: int, limit: int = 25, hist: dict | None = None,
+               bases: dict | None = None) -> None:
     party = cfg["party"]
     dests = cfg["destinations"]
     demo = provider == "demo"
@@ -186,6 +267,7 @@ def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: 
         kpis = ("<div class='kpis'>" + kpi("Best value", best) + kpi("Cheapest", cheap)
                 + kpi("Nicest weather", nice) + "</div>")
 
+    baseline_html = _baseline_table(trips, hist or {}, bases or {}, cfg.get("alerts", {}))
     demo_html = ("<div class='demo'>DEMO DATA: the prices below are made up so you can see how "
                  "the report works. Set TRAVELPAYOUTS_TOKEN and run without --demo for real fares.</div>"
                  if demo else "")
@@ -203,11 +285,16 @@ def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: 
 <tr><th class='num'>#</th><th class='num'>Value</th><th>Route</th><th>Dates</th><th>Airline</th>
 <th class='num'>Family total</th><th class='num'>Per person</th><th class='num'>Comfort</th><th>Why</th><th>Check</th></tr>
 {_trip_rows(trips[:limit], party)}</table>
-<p class="muted">Value = {cfg['weights']['price']:.0%} price + {cfg['weights']['comfort']:.0%} comfort
+<p class="muted">Verdict: BUY NOW = promotion-level price, BUY = cheap, BUY SOON = fair price close
+to departure; all three need comfortable weather, no busy period and direct flights.
+WAIT = normal price, hold out for a promotion. SKIP = not worth it (weather, crowds, stops).<br>
+Value = {cfg['weights']['price']:.0%} price + {cfg['weights']['comfort']:.0%} comfort
 + {cfg['weights']['convenience']:.0%} convenience. Family total adds budget-airline bags, meals and seats
 and the trip to the airport, so budget and full-service fares compare fairly.
 Fares are cached prices other travellers found recently: always confirm the price for your
 whole family before you book.</p></div>
+<h2>Price baseline: when is it cheap?</h2>
+{baseline_html}
 <h2>Cheapest family total by month</h2>
 {_matrix(trips, dests, months)}
 </main></body></html>"""

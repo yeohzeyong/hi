@@ -31,7 +31,13 @@ class Trip:
     def per_person(self) -> float:
         return self.family_total / max(1, self.pax)
 
+    @property
+    def route_key(self) -> str:
+        """origin-city-YYYY-MM: the unit the price baseline is kept for."""
+        return f"{self.fare.origin}-{self.fare.destination}-{self.fare.depart:%Y-%m}"
+
     pax: int = 1
+    verdict: object = None   # baseline.Verdict, set by watch.judge()
 
 
 def _days(a: date, b: date):
@@ -78,14 +84,23 @@ def convenience_score(fare: Fare) -> int:
     return max(0, min(100, round(score)))
 
 
+def is_budget(fare: Fare, cfg: dict) -> bool:
+    if fare.airline in set(cfg.get("budget_airlines", [])):
+        return True
+    names = " ".join(fare.extra.get("airline_names", [])).lower()
+    return any(n.lower() in names for n in cfg.get("budget_airline_names", []))
+
+
 def build_trip(fare: Fare, dest: dict, cfg: dict) -> Trip:
     party = cfg["party"]
     adults, children, infants = party["adults"], party["children"], party.get("infants", 0)
-    budget = fare.airline in set(cfg.get("budget_airlines", []))
-    child_factor = party["child_fare_budget"] if budget else party["child_fare_full_service"]
-
-    fare_part = fare.price_per_adult * (adults + children * child_factor
-                                        + infants * party.get("infant_fare", 0.1))
+    budget = is_budget(fare, cfg)
+    if fare.price_total:   # the source priced the whole party already
+        fare_part = fare.price_total
+    else:
+        child_factor = party["child_fare_budget"] if budget else party["child_fare_full_service"]
+        fare_part = fare.price_per_adult * (adults + children * child_factor
+                                            + infants * party.get("infant_fare", 0.1))
     seated = adults + children
     extras_part = 0.0
     if budget:
