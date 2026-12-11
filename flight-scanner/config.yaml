@@ -1,0 +1,82 @@
+# Family flight scanner settings. Every price is in MYR.
+
+party:
+  adults: 2
+  children: 2          # aged 2-11 (paid seat)
+  infants: 0           # under 2, on lap
+  # What a child pays compared with an adult fare
+  child_fare_budget: 1.0          # budget airlines charge kids the full fare
+  child_fare_full_service: 0.75   # most full-service airlines: about 75%
+  infant_fare: 0.10
+
+origins:
+  KUL:
+    name: Kuala Lumpur
+    extra_cost_per_person: 0
+  SIN:
+    name: Singapore
+    # Getting from KL to Changi and back (coach about RM60-90 each way, plus
+    # one hotel night if the flight leaves early). Set to 0 if you live in SG/JB.
+    extra_cost_per_person: 150
+
+# Destination city codes (any airport in the city is accepted)
+destinations:
+  - {code: TYO, name: Tokyo,   country: Japan, climate: tokyo}
+  - {code: OSA, name: Osaka,   country: Japan, climate: osaka}
+  - {code: SPK, name: Sapporo, country: Japan, climate: sapporo}
+  - {code: FUK, name: Fukuoka, country: Japan, climate: fukuoka}
+  - {code: SEL, name: Seoul,   country: Korea, climate: seoul}
+  - {code: PUS, name: Busan,   country: Korea, climate: busan}
+  - {code: CJU, name: Jeju,    country: Korea, climate: jeju}
+
+search:
+  months_ahead: 12          # scan this many months from today
+  nights_min: 6
+  nights_max: 11
+  max_transfers: 1          # each way. 0 = direct only
+  # A month is scanned for a city only when its weather (no festival bonus)
+  # scores at least this much and it is neither too cold, too hot nor rainy.
+  min_weather_score: 70
+
+# How the final value score is built (should add up to 1.0)
+weights:
+  price: 0.45        # cheaper family total = better
+  comfort: 0.40      # weather + seasonal highlights - crowd penalties
+  convenience: 0.15  # direct flights, short travel time
+
+# Budget airlines sell fares without bags, meals or seats, so the scanner adds
+# these per person (adult and child), return trip, before comparing them with
+# full-service fares. Edit these to match what you would really buy.
+budget_extras_per_person:
+  checked_bag: 300     # 20 kg each way, booked in advance
+  meals: 80            # one meal each way on a 6-7 h flight
+  seats: 100           # so the family sits together
+
+# IATA codes treated as budget airlines
+budget_airlines: [AK, D7, FD, Z2, TR, 7C, TW, LJ, BX, RS, MM, GK, ZG, IJ, 5J, VJ, ZE, YP]
+
+# Busy periods: fares go up and places are crowded. Any trip that overlaps one
+# loses `penalty` comfort points and is flagged. Dates are approximate:
+# check the official calendars before you book.
+peaks:
+  - {name: "Chinese New Year / Seollal",        start: 2027-02-04, end: 2027-02-10, penalty: 15, where: all}
+  - {name: "Hari Raya Aidilfitri (approx.)",    start: 2027-03-06, end: 2027-03-16, penalty: 10, where: all}
+  - {name: "Singapore March school holidays",   start: 2027-03-13, end: 2027-03-21, penalty: 5,  where: all}
+  - {name: "Japan cherry blossom rush",         start: 2027-03-25, end: 2027-04-07, penalty: 8,  where: Japan}
+  - {name: "Japan Golden Week",                 start: 2027-04-29, end: 2027-05-05, penalty: 20, where: Japan}
+  - {name: "MY/SG mid-year school holidays",    start: 2027-05-29, end: 2027-06-13, penalty: 8,  where: all}
+  - {name: "Japan Obon",                        start: 2027-08-13, end: 2027-08-16, penalty: 15, where: Japan}
+  - {name: "Korea Chuseok",                     start: 2027-09-14, end: 2027-09-16, penalty: 15, where: Korea}
+  - {name: "Kyoto/Tokyo autumn-leaf weekends",  start: 2027-11-20, end: 2027-11-28, penalty: 5,  where: Japan}
+  - {name: "MY/SG year-end school holidays",    start: 2027-11-20, end: 2027-12-31, penalty: 10, where: all}
+  - {name: "Japan New Year",                    start: 2027-12-28, end: 2028-01-04, penalty: 15, where: Japan}
+
+# When `watch` sends an alert (see README: runs every 3 hours on GitHub)
+alerts:
+  budget_family_total: 6000   # RM for the whole family, all-in. Anything at or under this alerts
+  below_typical: 0.15         # or: 15% under the usual price for that route + month
+  new_low: 0.05               # or: 5% under the lowest price seen before
+  min_samples: 4              # scans needed before "usual" and "lowest" count
+  min_comfort: 75             # never alert for unpleasant weather or very busy dates
+  realert_drop: 0.05          # tell me again about the same trip only if it drops 5% more
+  max_alerts_per_run: 5

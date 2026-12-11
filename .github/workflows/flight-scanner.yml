@@ -1,0 +1,66 @@
+name: Flight scanner
+
+# Scans KUL/SIN -> Japan & Korea every 3 hours and sends a Telegram alert
+# when a cheap flight shows up in a comfortable-weather month.
+# Needs repository secrets: TRAVELPAYOUTS_TOKEN, TELEGRAM_BOT_TOKEN,
+# TELEGRAM_CHAT_ID (FLIGHT_TELEGRAM_CHAT_ID optional, for a separate chat).
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flight-scanner
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: flight-scanner
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Scan and alert
+        env:
+          TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FLIGHT_TELEGRAM_CHAT_ID: ${{ secrets.FLIGHT_TELEGRAM_CHAT_ID }}
+        run: python -m flightscan watch
+
+      # The price history is what makes "cheaper than usual" work, so keep it.
+      - name: Save price history
+        run: |
+          git config user.name "flight-scanner-bot"
+          git config user.email "flight-scanner-bot@users.noreply.github.com"
+          git add data/price_history.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Flight prices $(date -u '+%F %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep $((i * 10))
+          done
+          echo "::error::Could not save price history"; exit 1
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flight-report
+          path: flight-scanner/output/report.html
+          if-no-files-found: ignore
