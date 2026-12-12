@@ -12,8 +12,9 @@ Anything else is WAIT or SKIP and is only shown in the report and digest.
 Each trip is announced once; again only if it falls another 5%. A broken
 scraper (Google changed its page or blocked us) is reported once, and again
 when it works again. A weekly digest sums up the best trips and the trend.
-Telegram: TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID (FLIGHT_TELEGRAM_CHAT_ID
-overrides the chat). Without them, messages are printed.
+Telegram: FLIGHT_TELEGRAM_BOT_TOKEN + FLIGHT_TELEGRAM_CHAT_ID (a bot of its
+own), each falling back to TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (the auction
+tracker's bot). Without them, messages are printed.
 """
 
 from __future__ import annotations
@@ -239,7 +240,7 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
 
 
 def send(messages: list[str], session=None) -> str:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    token = os.environ.get("FLIGHT_TELEGRAM_BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN")
     chat = os.environ.get("FLIGHT_TELEGRAM_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID")
     if not messages:
         return "nothing to send"

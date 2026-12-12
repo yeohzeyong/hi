@@ -9,9 +9,10 @@ name: Flight scanner
 # one-person project) runs in `scan`, which holds no Telegram secret and
 # cannot write to the repo. `alert` has the secrets but never installs it.
 #
-# Repository secrets: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (already used by
-# the auction tracker); optional FLIGHT_TELEGRAM_CHAT_ID (another chat) and
-# TRAVELPAYOUTS_TOKEN (adds the fare cache: more dates checked per run).
+# Repository secrets: FLIGHT_TELEGRAM_BOT_TOKEN + FLIGHT_TELEGRAM_CHAT_ID for
+# a bot of its own; if absent, TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (the
+# auction tracker's bot) are used. Optional TRAVELPAYOUTS_TOKEN adds the fare
+# cache: more dates checked per run.
 on:
   schedule:
     - cron: "23 */6 * * *"     # 08:23, 14:23, 20:23, 02:23 Malaysia time (UTC+8)
@@ -74,9 +75,10 @@ jobs:
           path: flight-scanner/output
       - name: Judge prices and alert
         env:
+          FLIGHT_TELEGRAM_BOT_TOKEN: ${{ secrets.FLIGHT_TELEGRAM_BOT_TOKEN }}
+          FLIGHT_TELEGRAM_CHAT_ID: ${{ secrets.FLIGHT_TELEGRAM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          FLIGHT_TELEGRAM_CHAT_ID: ${{ secrets.FLIGHT_TELEGRAM_CHAT_ID }}
         run: |
           extra=""
           # weekly digest: Sunday's first run (08:23 Malaysia time)

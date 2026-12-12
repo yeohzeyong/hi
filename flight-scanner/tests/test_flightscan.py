@@ -285,7 +285,8 @@ def test_digest(cfg):
 
 
 def test_send_print_fallback_and_telegram(monkeypatch, capsys):
-    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    for v in ("TELEGRAM_BOT_TOKEN", "FLIGHT_TELEGRAM_BOT_TOKEN"):
+        monkeypatch.delenv(v, raising=False)
     assert send(["hello"]).startswith("printed")
     assert "hello" in capsys.readouterr().out
     calls = []
@@ -300,6 +301,10 @@ def test_send_print_fallback_and_telegram(monkeypatch, capsys):
     monkeypatch.setenv("FLIGHT_TELEGRAM_CHAT_ID", "99")
     assert send(["hi"], S()) == "sent 1 to Telegram"
     assert calls[0][0].endswith("/botabc/sendMessage") and calls[0][1]["chat_id"] == "99"
+    # a bot of its own wins over the auction tracker's bot
+    monkeypatch.setenv("FLIGHT_TELEGRAM_BOT_TOKEN", "flight")
+    send(["hi"], S())
+    assert calls[1][0].endswith("/botflight/sendMessage")
 
 
 # ------------------------------------------------------- Google Flights
