@@ -295,3 +295,172 @@ def test_alert_and_digest_show_the_whole_trip(cfg):
     assert "Whole trip" in text and "/day" in text and "red-eye" in text
     digest = format_digest([t], {"routes": {}}, cfg)
     assert "Taipei" in digest and "Track prices" in digest
+
+
+# ------------------------------------------------------ run limits (speed)
+
+def _google(cfg, fetch, clock=None, **g):
+    from flightscan.providers import GoogleFlightsProvider
+    cfg["google"].update(g)
+    kw = {"clock": clock} if clock else {}
+    return GoogleFlightsProvider(cfg, fetch=fetch, sleep=lambda s: None, slot=1, **kw)
+
+
+def test_request_cap_stops_the_run(cfg):
+    calls = []
+    g = _google(cfg, lambda p: calls.append(p) or ([], "u"), max_requests_per_run=5)
+    for m in ("2027-10", "2027-11"):
+        for dest in ("TYO", "OSA", "SEL"):
+            g.search("KUL", dest, m, 0)
+    assert len(calls) == 5 and g.out_of_budget and not g.health.broken
+    assert calls[0]["timeout"] == 25
+
+
+def test_time_budget_stops_the_run(cfg):
+    t = [0.0]
+
+    def fetch(p):
+        t[0] += 120          # every request takes 2 minutes
+        return [], "u"
+    g = _google(cfg, fetch, clock=lambda: t[0], time_budget_minutes=5, max_requests_per_run=99)
+    for dest in ("TYO", "OSA", "SEL", "PUS", "CJU"):
+        g.search("KUL", dest, "2027-10", 0)
+    assert g.health.requests == 3 and g.out_of_budget
+    assert g.health.to_dict()["seconds"] == 360
+
+
+def test_backoff_never_sleeps_past_the_budget(cfg):
+    t, slept = [0.0], []
+
+    def fetch(p):
+        t[0] += 1
+        raise RuntimeError("blocked")
+
+    def sleep(s):
+        slept.append(s)
+        t[0] += s
+    from flightscan.providers import GoogleFlightsProvider
+    cfg["google"].update(time_budget_minutes=0.5, max_requests_per_run=99)
+    g = GoogleFlightsProvider(cfg, fetch=fetch, sleep=sleep, slot=1, clock=lambda: t[0])
+    for dest in ("TYO", "OSA", "SEL", "PUS", "CJU", "SPK"):
+        g.search("KUL", dest, "2027-10", 0)
+    assert t[0] <= 30 and g.out_of_budget and not slept
+
+
+def test_default_fetch_passes_timeout(monkeypatch):
+    pytest.importorskip("fast_flights")
+    import primp
+    from flightscan.providers import _default_fetch
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, **kw):
+            seen.update(kw)
+
+        def get(self, url, params=None):
+            seen["url"] = url
+
+            class R:
+                status_code = 429
+                text = ""
+            return R()
+    monkeypatch.setattr(primp, "Client", FakeClient)
+    with pytest.raises(RuntimeError, match="429"):
+        _default_fetch({"origin": "KUL", "airport": "TPE", "depart": "2027-12-06",
+                        "ret": "2027-12-14", "adults": 2, "children": 2, "infants": 0,
+                        "max_stops": 0, "hours": {}, "timeout": 7})
+    assert seen["timeout"] == 7 and seen["url"].startswith("https://www.google.com/travel/flights")
+
+
+# ------------------------------------------------------- search planner
+
+def _planner(cfg, **g):
+    from flightscan.providers import GoogleFlightsProvider
+    cfg["google"].update(g)
+    return GoogleFlightsProvider(cfg, fetch=lambda p: ([], "u"), sleep=lambda s: None, slot=1)
+
+
+NOW = datetime(2026, 12, 12, 2, 0, tzinfo=timezone.utc)
+TODAY = date(2026, 12, 12)
+
+
+def _jobs(cfg):
+    from flightscan.__main__ import upcoming_months
+    return plan_searches(cfg, upcoming_months(12, TODAY), ["KUL", "SIN"], None)
+
+
+def test_plan_keeps_to_the_budget_and_spreads_over_cities(cfg):
+    from flightscan.planner import plan_google
+    g = _planner(cfg, max_requests_per_run=60)
+    plan = plan_google(_jobs(cfg), {}, cfg, g, today=TODAY, now=NOW)
+    cost = sum(2 if code == "TYO" else 1 for _, code, *_ in plan)
+    assert 55 <= cost <= 60
+    assert len({code for _, code, *_ in plan}) >= 7
+    assert all(why == "explore" for *_, why in plan)
+    months = sorted({f"{d:%Y-%m}" for _, _, d, _, _ in plan})
+    assert months[0] == "2027-01"          # nearest comfortable months first
+
+
+def test_plan_rechecks_best_dates_first(cfg):
+    from flightscan.planner import plan_google
+    hist = {"routes": {"KUL-TPE-2027-01": {"samples": [["x", 6000]] * 5}},
+            "best_dates": {"KUL-TPE-2027-01": [{"depart": "2027-01-15", "ret": "2027-01-22",
+                                                "total": 4500, "airline": "D7", "at": "x"}],
+                           "KUL-TYO-2026-11": [{"depart": "2026-11-01", "ret": "2026-11-08",
+                                                "total": 1, "airline": "D7", "at": "x"}]}}
+    plan = plan_google(_jobs(cfg), hist, cfg, _planner(cfg), today=TODAY, now=NOW)
+    assert plan[0] == ("KUL", "TPE", date(2027, 1, 15), date(2027, 1, 22), "recheck")
+    assert sum(1 for p in plan if p[4] == "recheck") == 1      # the past one is ignored
+
+
+def test_recently_checked_and_dead_routes_wait(cfg):
+    from flightscan.planner import plan_google
+    jobs = _jobs(cfg)
+    fresh = (NOW - timedelta(hours=6)).isoformat()
+    old = (NOW - timedelta(days=2)).isoformat()
+    keys = [f"{o}-{d['code']}-{m}" for o, d, m in jobs]
+    checked = {k: {"at": fresh, "empty_streak": 0} for k in keys}
+    checked["SIN-KHH-2027-01"] = {"at": old, "empty_streak": 0}
+    checked["KUL-KHH-2027-01"] = {"at": old, "empty_streak": 5}          # no direct flights lately
+    plan = plan_google(jobs, {"checked": checked}, cfg, _planner(cfg, max_requests_per_run=1),
+                       today=TODAY, now=NOW)
+    assert [(o, c) for o, c, *_ in plan] == [("SIN", "KHH")]
+
+
+def test_remember_tracks_checks_and_best_dates(cfg):
+    from flightscan.planner import remember
+    hist = {"checked": {"KUL-FUK-2027-04": {"at": "x", "empty_streak": 2}}}
+    t1 = build_trip(_fare(depart=date(2027, 12, 6), ret=date(2027, 12, 14), price_per_adult=1000),
+                    _dest(cfg, "TPE"), cfg)
+    t2 = build_trip(_fare(depart=date(2027, 12, 8), ret=date(2027, 12, 15), price_per_adult=900),
+                    _dest(cfg, "TPE"), cfg)
+    remember(hist, [t1, t2], {"KUL-TPE-2027-12": 2, "KUL-FUK-2027-04": 0})
+    assert hist["checked"]["KUL-FUK-2027-04"]["empty_streak"] == 3
+    assert hist["checked"]["KUL-TPE-2027-12"]["empty_streak"] == 0
+    best = hist["best_dates"]["KUL-TPE-2027-12"]
+    assert [b["depart"] for b in best] == ["2027-12-08", "2027-12-06"]
+    t1b = build_trip(_fare(depart=date(2027, 12, 6), ret=date(2027, 12, 14), price_per_adult=500),
+                     _dest(cfg, "TPE"), cfg)
+    remember(hist, [t1b], {"KUL-TPE-2027-12": 1})               # price dropped on that date
+    assert hist["best_dates"]["KUL-TPE-2027-12"][0]["depart"] == "2027-12-06"
+
+
+def test_scan_follows_the_plan_and_reports_checks(cfg, tmp_path, monkeypatch):
+    import flightscan.__main__ as m
+    from flightscan.providers import GoogleFlightsProvider
+    calls = []
+
+    class G(GoogleFlightsProvider):
+        def __init__(self, cfg, **kw):
+            super().__init__(cfg, fetch=lambda p: calls.append(p) or ([], "u"),
+                             sleep=lambda s: None, slot=1, **kw)
+    monkeypatch.setattr(m, "GoogleFlightsProvider", G)
+    monkeypatch.setattr(m, "_google_available", lambda: True)
+    monkeypatch.delenv("TRAVELPAYOUTS_TOKEN", raising=False)
+    out = tmp_path / "f.json"
+    assert m.main(["scan", "--source", "google", "--save", str(out), "--no-report",
+                   "--history", str(tmp_path / "h.json")]) == 0
+    import json
+    d = json.loads(out.read_text())
+    assert 0 < len(calls) <= cfg["google"]["max_requests_per_run"]
+    assert d["checked"] and all(v == 0 for v in d["checked"].values())

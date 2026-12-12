@@ -186,6 +186,7 @@ class Health:
     def __init__(self):
         self.requests = self.ok = self.empty = self.failed = 0
         self.last_error = ""
+        self.seconds = 0.0       # time spent waiting for Google
 
     @property
     def broken(self) -> bool:
@@ -194,12 +195,15 @@ class Health:
     def to_dict(self) -> dict:
         return {"requests": self.requests, "ok": self.ok, "empty": self.empty,
                 "failed": self.failed, "last_error": self.last_error[:200],
+                "seconds": round(self.seconds),
                 "broken": self.broken}
 
 
 def _default_fetch(params: dict):
     # Imported here so the alert job (which holds the secrets) never needs it.
-    from fast_flights import FlightQuery, Passengers, create_query, get_flights
+    from fast_flights import FlightQuery, Passengers, create_query
+    from fast_flights.parser import parse
+    from primp import Client
 
     legs = [FlightQuery(date=params["depart"], from_airport=params["origin"],
                         to_airport=params["airport"], **params["hours"]),
@@ -212,7 +216,14 @@ def _default_fetch(params: dict):
         currency="MYR", language="en", max_stops=params["max_stops"],
         hide_separate_and_self_transfer=True,   # no re-checking bags with kids
     )
-    return get_flights(q), q.url()
+    # Same request as fast_flights.get_flights, plus a timeout: without one a
+    # single stuck request can hold the job until GitHub kills it.
+    client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
+                    cookie_store=True, timeout=params.get("timeout", 25))
+    res = client.get("https://www.google.com/travel/flights", params=q.params())
+    if res.status_code == 429:
+        raise RuntimeError("Google rate limit (HTTP 429)")
+    return parse(res.text), q.url()
 
 
 class NoFlights(Exception):
@@ -223,7 +234,7 @@ class GoogleFlightsProvider:
     name = "google"
 
     def __init__(self, cfg: dict, fetch=None, sleep=time.sleep, slot: int | None = None,
-                 windows=()):
+                 windows=(), clock=time.monotonic):
         g = cfg.get("google", {})
         self.windows = list(windows)
         party = cfg["party"]
@@ -235,6 +246,13 @@ class GoogleFlightsProvider:
         self.hours = ({"earliest_departure_hour": hours[0], "latest_departure_hour": hours[1]}
                       if hours else {})
         self.delay = g.get("delay_seconds", 2.0)
+        self.timeout = g.get("request_timeout_seconds", 25)
+        # Hard limits per run, so the job always finishes (and saves what it
+        # found) well inside the workflow's 30-minute timeout.
+        self.max_requests = g.get("max_requests_per_run", 60)
+        self.deadline = clock() + 60 * g.get("time_budget_minutes", 18)
+        self.clock = clock
+        self.out_of_budget = False
         self.airports = {d["code"]: d.get("airports", [d["code"]]) for d in cfg["destinations"]}
         self.fetch = fetch or self._fetch_default
         self.sleep = sleep
@@ -286,15 +304,22 @@ class GoogleFlightsProvider:
         adults, children, infants = self.party
         params = {"origin": origin, "airport": airport, "depart": dep.isoformat(),
                   "ret": ret.isoformat(), "adults": adults, "children": children,
-                  "infants": infants, "max_stops": max_transfers, "hours": self.hours}
-        if self.gave_up:
+                  "infants": infants, "max_stops": max_transfers, "hours": self.hours,
+                  "timeout": self.timeout}
+        if self.gave_up or self.out_of_budget:
+            return []
+        left = self.deadline - self.clock()
+        if self.health.requests >= self.max_requests or left <= self._paused:
+            self.out_of_budget = True
             return []
         if self._paused:
             self.sleep(self._paused)
         self.health.requests += 1
+        t0 = self.clock()
         try:
             result, url = self.fetch(params)
         except Exception as e:  # noqa: BLE001
+            self.health.seconds += self.clock() - t0
             if type(e).__name__ == "FlightsNotFound":
                 self.health.empty += 1
                 self._fails_in_row = 0
@@ -302,14 +327,16 @@ class GoogleFlightsProvider:
             self.health.failed += 1
             self.health.last_error = f"{type(e).__name__}: {e}"
             self._fails_in_row += 1
-            if self._fails_in_row >= 6:
-                self.gave_up = True   # blocked or page changed: stop for this run
+            if self._fails_in_row >= 5:
+                # Blocked or page changed: stop for this run. The next run, 6
+                # hours later, is the real back-off; waiting minutes inside a
+                # run only burns the job's time.
+                self.gave_up = True
                 return []
             if self._fails_in_row >= 3:
-                # Probably rate-limited: back off 1, 2, 4 ... up to 15 minutes
-                # instead of hammering Google (FareBot's approach).
-                self._paused = min(900, max(60, self._paused * 2 or 60))
+                self._paused = 30     # one short pause in case it was a blip
             return []
+        self.health.seconds += self.clock() - t0
         self._fails_in_row, self._paused = 0, 0.0
         self.health.ok += 1
         self.sleep(self.delay)

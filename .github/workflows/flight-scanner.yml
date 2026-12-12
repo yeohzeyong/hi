@@ -25,6 +25,9 @@ on:
         type: boolean
         default: false
 
+env:
+  PYTHONUNBUFFERED: "1"      # show progress in the log as it happens
+
 concurrency:
   group: flight-scanner
   cancel-in-progress: false
@@ -43,10 +46,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements-scan.txt
+          cache: pip
+          cache-dependency-path: flight-scanner/requirements-scan.txt
+      - run: pip install -q --disable-pip-version-check -r requirements-scan.txt
       - name: Fetch fares
         env:
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}   # read-only data token
+        # stops by itself after google.time_budget_minutes (config.yaml)
         run: python -m flightscan scan --save output/fares.json --no-report
       - uses: actions/upload-artifact@v4
         with:
@@ -70,7 +76,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt      # no scraper in this job
+          cache: pip
+          cache-dependency-path: flight-scanner/requirements.txt
+      - run: pip install -q --disable-pip-version-check -r requirements.txt   # no scraper in this job
       - uses: actions/download-artifact@v4
         with:
           name: fares

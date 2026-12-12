@@ -369,8 +369,8 @@ def test_google_empty_is_not_a_failure_and_blocks_back_off(cfg):
     g = GoogleFlightsProvider(cfg, fetch=blocked, sleep=sleeps.append, slot=1)
     for d in range(1, 15):
         g.price("KUL", "SEL", date(2027, 10, d), date(2027, 10, d + 7), 0)
-    assert g.gave_up and len(calls) == 6                                   # stops hammering
-    assert 60 in sleeps                                                    # backed off first
+    assert g.gave_up and len(calls) == 5                                   # stops hammering
+    assert sleeps.count(30) == 2 and sum(sleeps) < 60 + 5 * 2              # short pause, no long waits
     assert g.health.broken
 
 

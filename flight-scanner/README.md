@@ -186,12 +186,33 @@ promotions by itself (one airline cheap on many routes at once).
 | **Travelpayouts** (Aviasales data API) | Cached prices other travellers found recently; one request covers a whole month | free token |
 | **Demo** | made-up prices that move between runs, with occasional fake sales | none |
 
-`source: auto` (the default):
-* **Without a token**, Google Flights tries 2 date pairs per city, origin and
-  month on each run, and different dates each run. Every 6 hours that adds
-  up to good coverage of the month within a week or two.
-* **With a token**, the fare cache first finds the cheap dates for every month,
-  then Google Flights re-prices the best 15 live for your family.
+### How each run spends its searches
+
+A Google Flights search prices **one** date pair and takes seconds, and too
+many in a row get the runner blocked. There are about 180 date pairs per city
+and month, and 72 comfortable city-months. Checking everything every run
+is impossible, so each run spends a fixed budget wisely
+(`google.max_requests_per_run`, default 60, with an 18-minute time limit):
+
+1. **Re-check the best dates found so far** (about 40%), best deal first.
+   A price drop on a date that is already cheap is the alert worth having.
+   Checking those dates every 6 hours catches it within hours instead of
+   leaving it to luck.
+2. **Explore new dates** with the rest: the city-months checked least
+   recently go first, and nearer months before months that are 9+ months away.
+   Every city-month gets checked within a day.
+3. **Skip dead routes.** A route that keeps coming back with no direct flights
+   is tried only once a week.
+
+When Google stops answering, the run pauses once (30 s) and then gives up
+until the next run, instead of waiting minutes. It always finishes well
+inside GitHub's 30-minute limit and saves what it found.
+
+**Best results: add the free `TRAVELPAYOUTS_TOKEN`.** One fare-cache request
+covers a **whole month of dates** in under a second, so every run sees every
+city-month. Google then re-prices only the 15 most promising dates live for
+your family. This funnel (cheap and wide first, then exact) is the most
+efficient setup.
 
 ## Quick start
 
@@ -262,7 +283,8 @@ What arrives on Telegram:
 | `alerts.min_comfort_buy` | how good the weather must be before a BUY |
 | `alerts.budget_family_total` | never alert above this (except mistake fares) |
 | `google.departure_hours` | e.g. `[7, 22]` to skip red-eye flights with kids |
-| `google.dates_per_route_month` | more dates per run = faster coverage, more risk of being blocked |
+| `google.max_requests_per_run`, `time_budget_minutes`, `recheck_share` | how many searches a run makes, its time limit, and how many go to re-checking the best dates |
+| `google.dates_per_route_month` | new dates tried per city-month when the budget allows |
 | `baseline_guess`, `season_price_factor` | the starting guess, until real prices exist |
 | `peaks`, `sale_calendar` | busy periods to avoid, and sale seasons to watch (approximate: check the dates) |
 

@@ -47,7 +47,8 @@ def trip_key(t: Trip) -> str:
 
 def load_history(path: Path) -> dict:
     hist = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health", "insights"):
+    for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health", "insights",
+              "checked", "best_dates"):
         hist.setdefault(k, {})
     return hist
 

@@ -68,6 +68,15 @@ google:
   prefer_departure_weekdays: [4, 5]   # Fri, Sat (0 = Monday)
   departure_hours: null         # e.g. [7, 22] to skip red-eye departures with kids
   delay_seconds: 2              # pause between requests: be polite, avoid blocks
+  # Limits per run, so a run always finishes (and saves what it found) well
+  # inside the workflow's 30-minute timeout. Each run re-checks the best dates
+  # found so far (recheck_share of the budget) and spends the rest on new
+  # dates in the city-months checked least recently (see README).
+  max_requests_per_run: 60
+  time_budget_minutes: 18
+  request_timeout_seconds: 25
+  recheck_share: 0.4
+  dead_route_after_empty: 3     # no direct flights 3 times in a row: try weekly
   verify_top: 15                # with a token: how many cache finds to re-price live
 
 # Google's own verdict on a price ("low / typical / high" and the typical range

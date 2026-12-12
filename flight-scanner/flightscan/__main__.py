@@ -26,6 +26,7 @@ from .providers import (DemoProvider, Fare, GoogleFlightsProvider, ProviderError
 from .report import google_flights_link, print_seasons, print_trips, write_html
 from . import insights
 from .scoring import build_trip, in_windows, rank, travel_windows, window_months
+from .planner import plan_google, remember
 from .watch import (Msg, find_deals, send_document, format_alert, format_digest, format_promo, health_messages,
                     judge, load_history, new_promos, save_history, send, update_history)
 
@@ -137,11 +138,41 @@ def fetch_fares(args, cfg) -> dict | None:
                   file=sys.stderr)
             return None
         g = GoogleFlightsProvider(cfg, windows=windows)
-        fares, name, health = run(g), "google", g.health.to_dict()
+        hist = load_history(_history_path(args))
+        plan = plan_google(jobs, hist, cfg, g, windows=windows)
+        n_re = sum(1 for p in plan if p[4] == "recheck")
+        print(f"  plan: re-check {n_re} best-known date pairs, explore {len(plan) - n_re} new ones")
+        fares, checked = [], {}
+        for origin, code, dep, ret, _why in plan:
+            if g.gave_up or g.out_of_budget:
+                break
+            failed = g.health.failed
+            got = g.price(origin, code, dep, ret, max_t)
+            fares += got
+            h = g.health
+            if h.requests and h.requests % 10 == 0 and h.requests != getattr(g, "_shown", 0):
+                g._shown = h.requests
+                print(f"  … {h.requests} requests: {h.ok} ok, {h.empty} no flights, "
+                      f"{h.failed} failed, {h.seconds:.0f}s waiting for Google", flush=True)
+            if g.health.failed == failed:     # answered (maybe "no flights"), not an error
+                rk = f"{origin}-{code}-{dep:%Y-%m}"
+                checked[rk] = checked.get(rk, 0) + len(got)
+        name, health = "google", g.health.to_dict()
+        _google_summary(g)
+        return {"fares": fares, "months": months, "provider": name, "health": health,
+                "checked": checked}
     else:
         print(f"Unknown source {source!r}", file=sys.stderr)
         return None
     return {"fares": fares, "months": months, "provider": name, "health": health}
+
+
+def _google_summary(g) -> None:
+    h = g.health
+    print(f"  Google Flights: {h.requests} requests ({h.ok} ok, {h.empty} no flights, "
+          f"{h.failed} failed) in {h.seconds:.0f}s"
+          + (" · stopped at the per-run limit" if g.out_of_budget else "")
+          + (" · gave up after repeated errors" if g.gave_up else ""))
 
 
 def _verify_with_google(fares: list[Fare], cfg: dict):
@@ -163,6 +194,7 @@ def _verify_with_google(fares: list[Fare], cfg: dict):
             done.add(key)
         if len(seen) >= cfg.get("google", {}).get("verify_top", 15) or g.gave_up:
             break
+    _google_summary(g)
     rest = [f for f in fares if (f.origin, f.destination, f.depart, f.ret) not in done]
     print(f"  Google Flights re-priced {len(done)} of the best {len(seen)} dates live")
     return verified + rest, g.health.to_dict()
@@ -265,6 +297,7 @@ def watch_once(args, cfg) -> int:
     if args.digest and trips:
         msgs.append(Msg(format_digest(trips, hist, cfg)))
     update_history(trips, hist, deals, promos)
+    remember(hist, trips, scan.get("checked", {}))
     save_history(hist_path, hist)
 
     out = Path(args.out)
