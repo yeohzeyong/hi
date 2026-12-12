@@ -127,7 +127,8 @@ class TravelpayoutsProvider:
     @staticmethod
     def _parse(origin: str, destination: str, row: dict) -> Fare | None:
         try:
-            dep = datetime.fromisoformat(row["departure_at"]).date()
+            dep_dt = datetime.fromisoformat(row["departure_at"])
+            dep = dep_dt.date()
             ret = datetime.fromisoformat(row["return_at"]).date()
         except (KeyError, TypeError, ValueError):
             return None
@@ -145,11 +146,37 @@ class TravelpayoutsProvider:
             link=f"https://www.aviasales.com{link}" if link else None,
             source="travelpayouts",
             extra={"airports": f"{row.get('origin_airport', origin)}-"
-                               f"{row.get('destination_airport', destination)}"},
+                               f"{row.get('destination_airport', destination)}",
+                   "depart_hour": dep_dt.hour, "depart_minute": dep_dt.minute},
         )
 
 
 # ------------------------------------------------------------ Google Flights
+
+def candidate_departures(month: str, nights: tuple[int, int], windows=(),
+                         today: date | None = None) -> list[date]:
+    """Departure days in a month that are far enough ahead and, with travel
+    windows, leave room to be back before the window ends."""
+    y, m = map(int, month.split("-"))
+    today = today or date.today()
+    days = [date(y, m, d) for d in range(1, calendar.monthrange(y, m)[1] + 1)]
+    days = [d for d in days if d > today + timedelta(days=2)]
+    if windows:
+        days = [d for d in days
+                if any(s <= d and d + timedelta(days=nights[0]) <= e for s, e, _ in windows)]
+    return days
+
+
+def fit_return(dep: date, nights: int, nights_range: tuple[int, int], windows=()) -> date | None:
+    """Return date for `nights`, shortened if needed to stay inside a window."""
+    if not windows:
+        return dep + timedelta(days=nights)
+    for s, e, _ in windows:
+        if s <= dep <= e:
+            n = min(nights, (e - dep).days)
+            return dep + timedelta(days=n) if n >= nights_range[0] else None
+    return None
+
 
 class Health:
     """Counts what happened to each request, so a broken scraper is noticed
@@ -195,8 +222,10 @@ class NoFlights(Exception):
 class GoogleFlightsProvider:
     name = "google"
 
-    def __init__(self, cfg: dict, fetch=None, sleep=time.sleep, slot: int | None = None):
+    def __init__(self, cfg: dict, fetch=None, sleep=time.sleep, slot: int | None = None,
+                 windows=()):
         g = cfg.get("google", {})
+        self.windows = list(windows)
         party = cfg["party"]
         self.party = (party["adults"], party["children"], party.get("infants", 0))
         self.nights = (cfg["search"]["nights_min"], cfg["search"]["nights_max"])
@@ -226,10 +255,7 @@ class GoogleFlightsProvider:
 
     # -- date sampling
     def sample_dates(self, origin: str, destination: str, month: str) -> list[tuple[date, date]]:
-        y, m = map(int, month.split("-"))
-        today = date.today()
-        days = [date(y, m, d) for d in range(1, calendar.monthrange(y, m)[1] + 1)
-                if date(y, m, d) > today + timedelta(days=2)]
+        days = candidate_departures(month, self.nights, self.windows)
         if not days:
             return []
         rnd = random.Random(f"{origin}{destination}{month}{self.slot}")
@@ -238,7 +264,9 @@ class GoogleFlightsProvider:
         for i in range(self.dates_per_month):
             pool = preferred if i % 2 == 0 else days
             dep = rnd.choice(pool)
-            picks.append((dep, dep + timedelta(days=rnd.randint(*self.nights))))
+            ret = fit_return(dep, rnd.randint(*self.nights), self.nights, self.windows)
+            if ret:
+                picks.append((dep, ret))
         return sorted(set(picks))
 
     def search(self, origin: str, destination: str, month: str, max_transfers: int) -> list[Fare]:
@@ -297,13 +325,18 @@ class GoogleFlightsProvider:
         flying = sum((s.duration or 0) for s in segs)
         names = list(getattr(r, "airlines", []) or [])
         code = r.type if r.type and r.type != "multi" else (names[0] if names else "??")
+        extra = {"airports": f"{origin}-{airport}", "airline_names": names}
+        try:   # local departure time of the first flight, to spot red-eyes
+            h, mnt = segs[0].departure.time
+            extra.update(depart_hour=int(h), depart_minute=int(mnt))
+        except (IndexError, AttributeError, TypeError, ValueError):
+            pass
         return Fare(
             origin=origin, destination=destination, depart=dep, ret=ret,
             price_per_adult=0.0, price_total=float(r.price), airline=code,
             transfers_out=stops, transfers_back=stops,   # return leg assumed similar
             duration_min=int(flying * 2 + stops * 2 * 90) if flying else None,
-            link=url, source="google",
-            extra={"airports": f"{origin}-{airport}", "airline_names": names},
+            link=url, source="google", extra=extra,
         )
 
 
@@ -311,7 +344,7 @@ class GoogleFlightsProvider:
 
 # Rough round-trip economy level per adult, MYR, from KUL with a budget carrier
 _DEMO_BASE = {"TYO": 1500, "OSA": 1400, "SPK": 1750, "FUK": 1650,
-              "SEL": 1300, "PUS": 1500, "CJU": 1450}
+              "SEL": 1300, "PUS": 1500, "CJU": 1450, "TPE": 1050, "KHH": 1100}
 # Month price level (school holidays, festivals, sakura, autumn leaves)
 _DEMO_SEASON = {1: 0.95, 2: 0.9, 3: 1.05, 4: 1.2, 5: 0.95, 6: 1.0,
                 7: 1.0, 8: 1.05, 9: 0.9, 10: 1.1, 11: 1.15, 12: 1.35}
@@ -319,9 +352,14 @@ _DEMO_CARRIERS = {
     "KUL": {"budget": "D7", "full": ["MH", "JL", "NH", "KE", "OZ"]},
     "SIN": {"budget": "TR", "full": ["SQ", "JL", "NH", "KE", "OZ"]},
 }
+_DEMO_FULL_BY_COUNTRY = {  # full-service airlines that fly each country
+    "JP": ["JL", "NH"], "KR": ["KE", "OZ"], "TW": ["CI", "BR", "JX"],
+}
+_DEMO_COUNTRY = {"TYO": "JP", "OSA": "JP", "SPK": "JP", "FUK": "JP",
+                 "SEL": "KR", "PUS": "KR", "CJU": "KR", "TPE": "TW", "KHH": "TW"}
 _DEMO_DIRECT = {  # routes the demo pretends are flown non-stop
-    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU"},
-    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU"},
+    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH"},
+    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH"},
 }
 
 
@@ -331,8 +369,9 @@ class DemoProvider:
     sale, so the baseline, BUY alerts and promotion detector can be tried."""
     name = "demo"
 
-    def __init__(self, nights=(6, 11), slot: int | None = None):
+    def __init__(self, nights=(6, 11), slot: int | None = None, windows=()):
         self.nights = nights
+        self.windows = list(windows)
         env = os.environ.get("FLIGHTSCAN_DEMO_SLOT")
         self.slot = slot if slot is not None else int(env) if env else int(time.time() // 21600)
 
@@ -352,11 +391,15 @@ class DemoProvider:
         direct = destination in _DEMO_DIRECT[origin]
         sale = self._sale(origin)
         fares = []
+        days = candidate_departures(month, self.nights, self.windows, today=date(2000, 1, 1))
+        if not days:
+            return []
         for i in range(6):
             budget = i % 2 == 0
-            day = rnd.randint(1, 20)
-            dep = date(y, m, day)
-            ret = dep + timedelta(days=rnd.randint(*self.nights))
+            dep = rnd.choice(days)
+            ret = fit_return(dep, rnd.randint(*self.nights), self.nights, self.windows)
+            if not ret:
+                continue
             stops = 0 if direct else 1
             if not budget and rnd.random() < 0.35:
                 stops = 1  # cheaper connection on a full-service airline
@@ -369,10 +412,15 @@ class DemoProvider:
             if stops and not budget:
                 price *= 0.82
             carriers = _DEMO_CARRIERS[origin]
-            airline = carriers["budget"] if budget else rnd.choice(carriers["full"])
+            home = "MH" if origin == "KUL" else "SQ"
+            full = [home] + _DEMO_FULL_BY_COUNTRY.get(_DEMO_COUNTRY.get(destination), carriers["full"])
+            airline = carriers["budget"] if budget else rnd.choice(full)
             hours = {"TYO": 7, "OSA": 6.5, "SPK": 8, "FUK": 6, "SEL": 6.5,
-                     "PUS": 6, "CJU": 6}.get(destination, 7)
+                     "PUS": 6, "CJU": 6, "TPE": 4.5, "KHH": 4}.get(destination, 7)
             dur = int((hours * 2 + stops * 2 * 3.5) * 60)
+            # budget long-haul flights from KUL often leave around midnight
+            dep_hour = rnd.choice([0, 1, 23]) if budget and hours > 6 else rnd.choice([8, 9, 10, 14])
             fares.append(Fare(origin, destination, dep, ret, round(price, 0),
-                              airline, stops, stops, dur, None, "demo"))
+                              airline, stops, stops, dur, None, "demo",
+                              extra={"depart_hour": dep_hour, "depart_minute": 15}))
         return fares

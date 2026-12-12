@@ -21,13 +21,14 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .baseline import (Verdict, baseline_for, cheap_under, detect_promos, month_name, promo_under,
                        sale_seasons, verdict)
-from .scoring import Trip
+from . import insights
+from .scoring import Trip, travel_windows
 
 KEEP_SAMPLES = 240  # per route-month: about 2 months of scans every 6 hours
 
@@ -46,7 +47,7 @@ def trip_key(t: Trip) -> str:
 
 def load_history(path: Path) -> dict:
     hist = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health"):
+    for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health", "insights"):
         hist.setdefault(k, {})
     return hist
 
@@ -69,9 +70,12 @@ def baselines_for(trips: list[Trip], hist: dict, cfg: dict) -> dict:
 def judge(trips: list[Trip], hist: dict, cfg: dict) -> dict:
     """Attach a verdict to every trip (before this scan joins the history)."""
     rules = cfg.get("alerts", {})
+    days = cfg.get("google_insights", {}).get("refresh_days", 7)
     bases = baselines_for(trips, hist, cfg)
     for t in trips:
-        t.verdict = verdict(t, bases.get(t.route_key), rules)
+        ins = insights.fresh(hist, t.route_key, days)
+        t.verdict = verdict(t, bases.get(t.route_key), rules,
+                            google=insights.compare(t, ins), insight=ins)
     return bases
 
 
@@ -189,8 +193,13 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
         lines.append(f"   includes RM {t.extras_part:,.0f} for bags, meals, seats")
     if t.transfer_part:
         lines.append(f"   includes RM {t.transfer_part:,.0f} to get to Singapore")
+    if t.hotel_part:
+        lines.append(f"🏨 Whole trip ≈ RM {t.trip_total:,.0f} (≈ RM {t.per_day:,.0f}/day) with "
+                     f"hotel ~RM {t.hotel_part:,.0f} and spending ~RM {t.daily_part:,.0f} (estimates)")
     lines.append(f"☀️ Weather comfort {t.comfort}/100"
                  + (f" · {', '.join(t.weather_notes)}" if t.weather_notes else ""))
+    for n in t.notes:
+        lines.append(f"ℹ️ {n}")
     lines.append("Why: " + "; ".join(v.reasons))
     lines.append(f"Check: {gf_link}")
     if f.link and f.source != "google":
@@ -217,7 +226,9 @@ def format_promo(p, party: dict, gf_link: str) -> str:
 
 def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
     """Weekly summary: best trip per city, buy/wait, and the price trend."""
-    lines = ["🗓️ Weekly flight digest (comfortable months only)"]
+    windows = travel_windows(cfg)
+    lines = ["🗓️ Weekly flight digest (direct, comfortable months"
+             + (", school holidays only)" if windows else ")")]
     week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
     # cheapest trip per city that is worth taking (comfortable, not busy,
     # direct); a city with none shows its cheapest trip and why it is skipped
@@ -231,30 +242,72 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
         if old:
             diff = t.family_total - old[-1]
             trend = f" ({'▲' if diff > 0 else '▼'} RM {abs(diff):,.0f} vs last week)" if abs(diff) >= 50 else " (flat)"
-        lines.append(f"• {city}: RM {t.family_total:,.0f} from {t.fare.origin}, "
-                     f"{t.fare.depart:%d %b}–{t.fare.ret:%d %b}{trend} → {v.action if v else '?'}")
+        whole = f", trip ≈ RM {t.trip_total:,.0f}" if t.hotel_part else ""
+        lines.append(f"• {city}: flights RM {t.family_total:,.0f} from {t.fare.origin}, "
+                     f"{t.fare.depart:%d %b}–{t.fare.ret:%d %b}{trend}{whole} → {v.action if v else '?'}")
+    if trips:
+        top = trips[0]   # best value overall
+        lines.append(f"⭐ Best value: {top.fare.origin} → {top.city} {top.fare.depart:%d %b}–"
+                     f"{top.fare.ret:%d %b} (≈ RM {top.per_day:,.0f} per holiday day, all-in). "
+                     "Tip: open it in Google Flights and switch on 'Track prices' for a second "
+                     "pair of eyes.")
     for s in sale_seasons(cfg):
         lines.append(f"🛍️ Sale season: {s['name']}. {s.get('note', '')}")
-    lines.append("BUY = cheap and comfortable; WAIT = normal price, hold for a promotion.")
+    lines.append("BUY = cheap and comfortable; WAIT = normal price, hold for a promotion. "
+                 "Full report attached.")
     return "\n".join(lines)
 
 
-def send(messages: list[str], session=None) -> str:
+@dataclass
+class Msg:
+    """A Telegram message with optional link buttons under it."""
+    text: str
+    buttons: list = field(default_factory=list)   # [(label, url), ...]
+
+    def __str__(self) -> str:
+        return self.text
+
+
+def _creds():
     token = os.environ.get("FLIGHT_TELEGRAM_BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN")
     chat = os.environ.get("FLIGHT_TELEGRAM_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID")
+    return token, chat
+
+
+def send(messages: list, session=None) -> str:
+    token, chat = _creds()
     if not messages:
         return "nothing to send"
     if not token or not chat:
         for m in messages:
-            print("\n" + m)
+            print("\n" + str(m))
         return "printed (Telegram not set up)"
     if session is None:
         import requests
         session = requests
     for m in messages:
-        r = session.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                         json={"chat_id": chat, "text": m, "disable_web_page_preview": True},
-                         timeout=20)
+        body = {"chat_id": chat, "text": str(m)[:4000], "disable_web_page_preview": True}
+        buttons = [(lbl, url) for lbl, url in getattr(m, "buttons", []) if url and len(url) < 2000]
+        if buttons:
+            body["reply_markup"] = {"inline_keyboard": [[{"text": lbl, "url": url}] for lbl, url in buttons]}
+        r = session.post(f"https://api.telegram.org/bot{token}/sendMessage", json=body, timeout=20)
         if not r.ok:
             raise RuntimeError(f"Telegram refused the message: {r.status_code} {r.text[:200]}")
     return f"sent {len(messages)} to Telegram"
+
+
+def send_document(path, caption: str, session=None) -> str:
+    """Attach a file (the HTML report) so it opens on the phone."""
+    token, chat = _creds()
+    if not token or not chat:
+        return "report not sent (Telegram not set up)"
+    if session is None:
+        import requests
+        session = requests
+    with open(path, "rb") as fh:
+        r = session.post(f"https://api.telegram.org/bot{token}/sendDocument",
+                         data={"chat_id": chat, "caption": caption[:1000]},
+                         files={"document": ("flight-report.html", fh, "text/html")}, timeout=60)
+    if not r.ok:
+        raise RuntimeError(f"Telegram refused the report: {r.status_code} {r.text[:200]}")
+    return "report sent"

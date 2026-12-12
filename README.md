@@ -13,7 +13,7 @@ walk to the nearest **MRT / LRT / Monorail**, and remembers every auction it has
 seen. It then grades each unit A-D, gives a **walk-away bid** price, and gives a plain
 **BID / WAIT / PASS / VERIFY** verdict.
 
-(`pine/` holds unrelated TradingView scripts. `flight-scanner/` is a separate family flight-deal scanner for Japan & Korea: see its README.)
+(`pine/` holds unrelated TradingView scripts. `flight-scanner/` is a separate family flight-deal scanner for Japan, Korea & Taiwan: see its README.)
 
 ---
 

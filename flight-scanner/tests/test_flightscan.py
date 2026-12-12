@@ -94,7 +94,7 @@ def test_rank_tags_and_orders(cfg):
                         TOKYO, cfg) for p, m in [(900, 7), (1000, 11), (2500, 11)]]
     ranked = rank(trips, cfg["weights"])
     assert ranked[0].fare.price_per_adult == 1000          # comfortable beats cheap+sweltering
-    assert "cheapest" in next(t for t in ranked if t.fare.price_per_adult == 900).tags
+    assert "cheapest flights" in next(t for t in ranked if t.fare.price_per_adult == 900).tags
 
 
 def test_plan_only_comfortable_months(cfg):

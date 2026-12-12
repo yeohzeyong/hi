@@ -31,6 +31,11 @@ NORMALS: dict[str, tuple[list[float], list[float]]] = {
                 [0, 2, 6, 11, 15, 19, 23, 24, 20, 15, 8, 2]),
     "jeju":    ([9, 10, 13, 18, 22, 25, 29, 30, 27, 22, 17, 12],
                 [4, 4, 7, 11, 15, 19, 24, 25, 21, 16, 10, 6]),
+    # Taiwan is subtropical: its comfortable season is Japan and Korea's cold one
+    "taipei":  ([19, 20, 22, 26, 29, 32, 34, 34, 31, 27, 24, 21],
+                [14, 14, 16, 19, 22, 25, 26, 26, 25, 22, 19, 15]),
+    "kaohsiung": ([23, 24, 26, 28, 30, 31, 32, 31, 31, 30, 28, 25],
+                  [15, 16, 19, 22, 25, 26, 26, 26, 25, 24, 21, 17]),
 }
 
 # Rainy season / typhoon penalties: city -> {month number: (points, reason)}
@@ -47,6 +52,11 @@ WET: dict[str, dict[int, tuple[int, str]]] = {
                 9: (5, "typhoon risk")},
     "jeju":    {6: (10, "early monsoon"), 7: (25, "monsoon (jangma)"),
                 8: (10, "typhoon risk"), 9: (5, "typhoon risk")},
+    "taipei":  {1: (8, "grey drizzly winter days"), 2: (8, "grey drizzly winter days"),
+                5: (20, "plum rain (meiyu)"), 6: (25, "plum rain (meiyu)"),
+                7: (10, "typhoon season"), 8: (15, "typhoon season"), 9: (10, "typhoon season")},
+    "kaohsiung": {5: (15, "plum rain (meiyu)"), 6: (25, "plum rain and storms"),
+                  7: (15, "typhoon season"), 8: (20, "typhoon season"), 9: (10, "typhoon season")},
 }
 
 # Things that make a month special. Only counted when the weather itself is
@@ -66,6 +76,11 @@ HIGHLIGHTS: dict[str, dict[int, tuple[int, str]]] = {
                 11: (6, "autumn leaves")},
     "jeju":    {4: (8, "canola flowers & cherry blossom"), 10: (6, "silver grass fields"),
                 11: (4, "tangerine season")},
+    "taipei":  {2: (10, "Lantern Festival, Yangmingshan cherry blossom"),
+                3: (8, "cherry blossom (Yangmingshan, Alishan)"),
+                11: (6, "autumn hiking, Beitou hot springs"), 12: (8, "hot springs, Christmas markets")},
+    "kaohsiung": {1: (6, "dry sunny winter"), 2: (8, "Lantern Festival"),
+                  12: (6, "dry sunny winter")},
 }
 
 # Comfort band for daytime highs, deg C (tunable from config.yaml)

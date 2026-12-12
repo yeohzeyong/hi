@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from .climate import MONTHS, comfort
 from .baseline import cheap_under, promo_under
-from .scoring import Trip, month_label
+from .scoring import Trip, diverse, month_label, travel_windows
 
 FEEL_COLORS = {
     "too cold": ("#1e4f8a", "#fff"),
@@ -64,21 +64,21 @@ def print_trips(trips: list[Trip], party: dict, limit: int = 15) -> None:
     if not trips:
         print("No trips found.")
         return
-    print(f"\nTop {min(limit, len(trips))} trips by value "
+    print(f"\nTop trips by value, at most 3 per city "
           f"({party['adults']} adults, {party['children']} children)\n")
     hdr = (f"{'#':>2} {'value':>5}  {'route':<9} {'city':<8} {'dates':<24} {'air':<3} "
-           f"{'stops':>5} {'family total':>13} {'/person':>9} {'comfort':>7}  {'verdict':<9} notes")
+           f"{'stops':>5} {'flights':>10} {'whole trip':>11} {'/day':>7} {'comfort':>7}  {'verdict':<9} notes")
     print(hdr)
     print("-" * len(hdr))
-    for i, t in enumerate(trips[:limit], 1):
+    for i, t in enumerate(diverse(trips)[:limit], 1):
         f = t.fare
-        notes = ", ".join(t.tags + [f"busy: {p}" for p in t.peaks])
+        notes = ", ".join(t.tags + [f"busy: {p}" for p in t.peaks] + t.notes)
         print(f"{i:>2} {t.value:>5.1f}  {f.origin}-{f.destination:<5} {t.city:<8} "
               f"{f.depart:%d %b}-{f.ret:%d %b %Y} {f'({f.nights}n)':<5} {f.airline:<3} "
-              f"{f.transfers_out}/{f.transfers_back:<3} {money(t.family_total):>13} "
-              f"{money(t.per_person):>9} {t.comfort:>7}  {_action(t):<9} {notes}")
-    print("\nfamily total = all fares + budget-airline extras (bags, meals, seats) "
-          "+ getting to the airport")
+              f"{f.transfers_out}/{f.transfers_back:<3} {money(t.family_total):>10} "
+              f"{money(t.trip_total):>11} {money(t.per_day):>7} {t.comfort:>7}  {_action(t):<9} {notes}")
+    print("\nflights = all fares + budget-airline extras (bags, meals, seats) + getting to the "
+          "airport; whole trip adds estimated hotel and daily spending")
 
 
 # ---------------------------------------------------------------------- html
@@ -138,6 +138,7 @@ def _trip_rows(trips: list[Trip], party: dict) -> str:
             tags += f"<span class='muted'>{html.escape('; '.join(v.reasons))}</span><br>"
         tags += "".join(f"<span class='tag'>{html.escape(x)}</span>" for x in t.tags)
         tags += "".join(f"<span class='tag busy'>busy: {html.escape(p)}</span>" for p in t.peaks)
+        tags += "".join(f"<br><span class='muted'>ℹ️ {html.escape(n)}</span>" for n in t.notes)
         links = f"<a href='{google_flights_link(t, party)}' target='_blank' rel='noopener'>Google Flights</a>"
         if f.link:
             links += f" · <a href='{html.escape(f.link)}' target='_blank' rel='noopener'>fare</a>"
@@ -149,8 +150,9 @@ def _trip_rows(trips: list[Trip], party: dict) -> str:
             f"<td>{f.airline}{' (budget)' if t.budget_airline else ''}<br>"
             f"<span class='muted'>{'direct' if not (f.transfers_out or f.transfers_back) else f'{f.transfers_out}/{f.transfers_back} stops'}</span></td>"
             f"<td class='num'><b>{money(t.family_total)}</b><br><span class='muted'>{extras}</span></td>"
-            f"<td class='num'>{money(t.per_person)}</td><td class='num'>{t.comfort}</td>"
-            f"<td style='white-space:normal;min-width:180px'>{tags}"
+            f"<td class='num'><b>{money(t.trip_total)}</b><br><span class='muted'>{money(t.per_day)}/day</span></td>"
+            f"<td class='num'>{t.comfort}</td>"
+            f"<td style='white-space:normal;min-width:260px'>{tags}"
             f"<br><span class='muted'>{html.escape(', '.join(t.weather_notes))}</span></td>"
             f"<td>{links}</td></tr>")
     return "".join(out)
@@ -237,15 +239,25 @@ def _baseline_table(trips: list[Trip], hist: dict, bases: dict, rules: dict) -> 
             f"<td class='num'>{money(promo_under(b, rules))}</td>"
             f"<td class='num'><b>{money(cur) if cur else '–'}</b></td>"
             f"<td>{_gauge(cur, b, rules)}</td><td>{_action(t) if t else '–'}</td>"
-            f"<td>{_spark(samples)}</td>"
+            f"<td>{_spark(samples)}</td><td>{_google(hist, key)}</td>"
             f"<td class='muted'>{b.source} · {b.confidence}</td></tr>")
     return ("<div class='card'><table><tr><th>Route</th><th>Month</th><th class='num'>Normal</th>"
             "<th class='num'>Cheap under</th><th class='num'>Promo under</th><th class='num'>Now</th>"
-            "<th>Where it sits</th><th>Verdict</th><th>Trend</th><th>Baseline from</th></tr>"
+            "<th>Where it sits</th><th>Verdict</th><th>Trend</th><th>Google says</th><th>Baseline from</th></tr>"
             + "".join(rows) + "</table><p class='muted'>Family totals, all-in. Gauge: dark green = "
             "promotion level, light green = cheap, beige = normal, pink = expensive; the black mark is "
             "today's cheapest. Baseline from history (your own scans) is the most reliable; "
-            "a guess is replaced as soon as real prices are collected.</p></div>")
+            "a guess is replaced as soon as real prices are collected. Google says = Google Flights' own "
+            "low / typical / high verdict for those dates (needs SERPAPI_KEY).</p></div>")
+
+
+def _google(hist: dict, key: str) -> str:
+    ins = (hist or {}).get("insights", {}).get(key)
+    if not ins or not ins.get("level"):
+        return "<span class='muted'>–</span>"
+    lo, hi = ins.get("typical_low"), ins.get("typical_high")
+    rng = f"<br><span class='muted'>typical {money(lo)}–{money(hi)}</span>" if lo and hi else ""
+    return f"{html.escape(str(ins['level']))}{rng}"
 
 
 def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: str,
@@ -267,27 +279,33 @@ def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: 
         kpis = ("<div class='kpis'>" + kpi("Best value", best) + kpi("Cheapest", cheap)
                 + kpi("Nicest weather", nice) + "</div>")
 
+    wins = travel_windows(cfg)
+    windows_txt = (" · school holidays: " + ", ".join(f"{a:%d %b}–{b:%d %b}" for a, b, _ in wins[:6])
+                   if wins else "")
     baseline_html = _baseline_table(trips, hist or {}, bases or {}, cfg.get("alerts", {}))
     demo_html = ("<div class='demo'>DEMO DATA: the prices below are made up so you can see how "
                  "the report works. Set TRAVELPAYOUTS_TOKEN and run without --demo for real fares.</div>"
                  if demo else "")
     body = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Family trip scanner: Japan & Korea</title><style>{CSS}</style></head><body><main>
-<h1>Japan & Korea family trip scanner</h1>
+<title>Family trip scanner: Japan, Korea & Taiwan</title><style>{CSS}</style></head><body><main>
+<h1>Japan, Korea & Taiwan family trip scanner</h1>
 <p class="sub">From Kuala Lumpur or Singapore · {party['adults']} adults, {party['children']} children
-· comfortable months only · built {date.today():%d %b %Y} · fares from {provider}</p>
+· direct flights, comfortable months only{windows_txt} · built {date.today():%d %b %Y} · fares from {provider}</p>
 {demo_html}{kpis}
 <h2>When is the weather comfortable?</h2>
 {_heatmap(dests, min_weather)}
-<h2>Top trips by value</h2>
+<h2>Top trips by value <span class='muted' style='font-size:14px;font-weight:400'>(at most 3 per city)</span></h2>
 <div class="card"><table>
 <tr><th class='num'>#</th><th class='num'>Value</th><th>Route</th><th>Dates</th><th>Airline</th>
-<th class='num'>Family total</th><th class='num'>Per person</th><th class='num'>Comfort</th><th>Why</th><th>Check</th></tr>
-{_trip_rows(trips[:limit], party)}</table>
+<th class='num'>Flights</th><th class='num'>Whole trip</th><th class='num'>Comfort</th><th>Why</th><th>Check</th></tr>
+{_trip_rows(diverse(trips)[:limit], party)}</table>
 <p class="muted">Verdict: BUY NOW = promotion-level price, BUY = cheap, BUY SOON = fair price close
 to departure; all three need comfortable weather, no busy period and direct flights.
 WAIT = normal price, hold out for a promotion. SKIP = not worth it (weather, crowds, stops).<br>
+Whole trip = flights + hotel + daily spending (food, transport, sights), estimated from
+config.yaml ground_costs; value ranks the whole trip cost per holiday day, so a cheaper
+country on the ground can beat a cheaper flight.<br>
 Value = {cfg['weights']['price']:.0%} price + {cfg['weights']['comfort']:.0%} comfort
 + {cfg['weights']['convenience']:.0%} convenience. Family total adds budget-airline bags, meals and seats
 and the trip to the airport, so budget and full-service fares compare fairly.

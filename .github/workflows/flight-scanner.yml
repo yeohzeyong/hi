@@ -1,6 +1,6 @@
 name: Flight scanner
 
-# Every 6 hours: scan KUL/SIN -> Japan & Korea (direct, comfortable months),
+# Every 6 hours: scan KUL/SIN -> Japan, Korea & Taiwan (direct, comfortable months),
 # update the price baseline and send a Telegram message only when a trip is
 # cheap AND worth it, or an airline promotion shows up. Sunday mornings also
 # send a weekly digest.
@@ -12,7 +12,9 @@ name: Flight scanner
 # Repository secrets: FLIGHT_TELEGRAM_BOT_TOKEN + FLIGHT_TELEGRAM_CHAT_ID for
 # a bot of its own; if absent, TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (the
 # auction tracker's bot) are used. Optional TRAVELPAYOUTS_TOKEN adds the fare
-# cache: more dates checked per run.
+# cache: more dates checked per run. Optional SERPAPI_KEY (free plan: 100
+# searches a month) asks Google Flights whether the best trips are low,
+# typical or high for those dates, at most 3 lookups a day.
 on:
   schedule:
     - cron: "23 */6 * * *"     # 08:23, 14:23, 20:23, 02:23 Malaysia time (UTC+8)
@@ -79,6 +81,7 @@ jobs:
           FLIGHT_TELEGRAM_CHAT_ID: ${{ secrets.FLIGHT_TELEGRAM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
         run: |
           extra=""
           # weekly digest: Sunday's first run (08:23 Malaysia time)
