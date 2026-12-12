@@ -1,0 +1,155 @@
+"""Weather comfort per city and month, from a tropical traveller's point of view.
+
+Temperatures are approximate long-term monthly averages (daytime high / night
+low, deg C), rounded. They describe a typical year, not a forecast.
+
+"Comfortable" here means what a family used to 32 deg C humid days in KL or
+Singapore actually enjoys: daytime highs of about 16-24 deg C, nights not
+near freezing, and no rainy season. Too cold and too hot both lose points.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+# city key -> (12 daytime highs, 12 night lows)
+NORMALS: dict[str, tuple[list[float], list[float]]] = {
+    "tokyo":   ([10, 10, 14, 19, 23, 26, 30, 31, 27, 22, 17, 12],
+                [1, 2, 5, 10, 15, 19, 23, 24, 21, 15, 9, 4]),
+    "osaka":   ([10, 10, 14, 20, 25, 28, 32, 33, 29, 23, 17, 12],
+                [2, 3, 5, 10, 15, 20, 24, 25, 21, 15, 9, 4]),
+    "sapporo": ([-1, 0, 4, 11, 17, 21, 25, 26, 22, 16, 8, 2],
+                [-7, -7, -3, 3, 8, 13, 18, 19, 14, 7, 1, -4]),
+    "fukuoka": ([10, 11, 15, 20, 24, 27, 31, 32, 28, 23, 18, 13],
+                [4, 4, 7, 11, 16, 20, 24, 25, 21, 15, 10, 5]),
+    "seoul":   ([2, 5, 11, 18, 24, 28, 29, 30, 26, 20, 12, 4],
+                [-6, -4, 1, 7, 13, 18, 22, 22, 17, 10, 3, -3]),
+    "busan":   ([8, 10, 14, 19, 23, 25, 28, 30, 27, 23, 17, 11],
+                [0, 2, 6, 11, 15, 19, 23, 24, 20, 15, 8, 2]),
+    "jeju":    ([9, 10, 13, 18, 22, 25, 29, 30, 27, 22, 17, 12],
+                [4, 4, 7, 11, 15, 19, 24, 25, 21, 16, 10, 6]),
+}
+
+# Rainy season / typhoon penalties: city -> {month number: (points, reason)}
+WET: dict[str, dict[int, tuple[int, str]]] = {
+    "tokyo":   {6: (25, "rainy season (tsuyu)"), 7: (5, "end of rainy season"),
+                9: (10, "typhoon season")},
+    "osaka":   {6: (25, "rainy season (tsuyu)"), 7: (5, "end of rainy season"),
+                9: (10, "typhoon season")},
+    "fukuoka": {6: (25, "rainy season (tsuyu)"), 7: (10, "rainy season tail"),
+                8: (5, "typhoon risk"), 9: (10, "typhoon season")},
+    "sapporo": {},  # Hokkaido has no proper rainy season
+    "seoul":   {7: (25, "monsoon (jangma)"), 8: (10, "late monsoon")},
+    "busan":   {6: (10, "humid, early monsoon"), 7: (25, "monsoon (jangma)"), 8: (10, "typhoon risk"),
+                9: (5, "typhoon risk")},
+    "jeju":    {6: (10, "early monsoon"), 7: (25, "monsoon (jangma)"),
+                8: (10, "typhoon risk"), 9: (5, "typhoon risk")},
+}
+
+# Things that make a month special. Only counted when the weather itself is
+# already decent: a festival never rescues a freezing or sweltering month.
+HIGHLIGHTS: dict[str, dict[int, tuple[int, str]]] = {
+    "tokyo":   {3: (8, "cherry blossom starts (late Mar)"), 4: (12, "cherry blossom (early Apr)"),
+                11: (12, "autumn leaves")},
+    "osaka":   {3: (6, "cherry blossom starts (late Mar)"), 4: (12, "cherry blossom (early Apr)"),
+                11: (12, "autumn leaves, Kyoto day trips")},
+    "fukuoka": {3: (8, "cherry blossom (late Mar)"), 4: (8, "cherry blossom (early Apr)"),
+                11: (10, "autumn leaves")},
+    "sapporo": {5: (10, "cherry blossom (early May)"), 7: (10, "Furano lavender"),
+                2: (10, "Snow Festival (cold!)"), 10: (8, "autumn leaves")},
+    "seoul":   {4: (12, "cherry blossom (early Apr)"), 10: (12, "autumn leaves (late Oct)"),
+                11: (4, "last autumn leaves (early Nov)")},
+    "busan":   {4: (10, "cherry blossom (early Apr)"), 10: (6, "Busan fireworks / film festival"),
+                11: (6, "autumn leaves")},
+    "jeju":    {4: (8, "canola flowers & cherry blossom"), 10: (6, "silver grass fields"),
+                11: (4, "tangerine season")},
+}
+
+# Comfort band for daytime highs, deg C (tunable from config.yaml)
+IDEAL_HIGH = (17.0, 23.0)
+COLD_PER_DEG = 8.0     # points lost per deg C below the band
+HOT_PER_DEG = 11.0     # heat + humidity feels worse than cool air
+NIGHT_MIN = 6.0        # night lows below this cost points too
+NIGHT_PER_DEG = 3.0
+
+
+@dataclass
+class Comfort:
+    city: str
+    month: int          # 1-12
+    high: float
+    low: float
+    weather: int        # 0-100, temperature + rain only
+    score: int          # 0-100, weather + highlights
+    feel: str           # "too cold", "chilly", "comfortable", "warm", "too hot"
+    notes: list[str]
+
+    @property
+    def comfortable(self) -> bool:
+        return self.feel in ("comfortable", "cool", "mild")
+
+
+def _feel(high: float, low: float) -> str:
+    if high < 12 or low < 2:
+        return "too cold"
+    if high < 16:
+        return "chilly"
+    if high < 17:
+        return "cool"
+    if high <= 24:
+        return "comfortable"
+    if high <= 26:
+        return "mild" if low <= 18 else "warm"
+    if high <= 27:
+        return "warm"
+    return "too hot"
+
+
+def comfort(city: str, month: int) -> Comfort:
+    highs, lows = NORMALS[city]
+    high, low = highs[month - 1], lows[month - 1]
+    lo_band, hi_band = IDEAL_HIGH
+
+    score = 100.0
+    if high < lo_band:
+        score -= (lo_band - high) * COLD_PER_DEG
+    elif high > hi_band:
+        score -= (high - hi_band) * HOT_PER_DEG
+    if low < NIGHT_MIN:
+        score -= (NIGHT_MIN - low) * NIGHT_PER_DEG
+
+    notes: list[str] = []
+    wet = WET.get(city, {}).get(month)
+    if wet:
+        score -= wet[0]
+        notes.append(wet[1])
+    weather = max(0, min(100, round(score)))
+
+    # Good weather alone tops out at 88; a highlight (blossoms, autumn
+    # leaves) lifts the month above an equally pleasant ordinary one.
+    total = weather * 0.88
+    hl = HIGHLIGHTS.get(city, {}).get(month)
+    if hl and weather >= 60:
+        total += hl[0]
+        notes.append(hl[1])
+    elif hl:
+        notes.append(hl[1] + " - but weather is harsh")
+
+    feel = _feel(high, low)
+    if wet and wet[0] >= 20 and feel in ("comfortable", "cool", "mild"):
+        feel = "rainy"
+    return Comfort(city, month, high, low, weather, max(0, min(100, round(total))), feel, notes)
+
+
+def comfortable_months(city: str, min_weather: int = 70) -> list[int]:
+    """Months worth scanning: weather alone (no festival bonus) scores high enough
+    and it is neither too cold, chilly, too hot nor rainy."""
+    out = []
+    for m in range(1, 13):
+        c = comfort(city, m)
+        if c.weather >= min_weather and c.feel not in ("too cold", "chilly", "too hot", "rainy"):
+            out.append(m)
+    return out

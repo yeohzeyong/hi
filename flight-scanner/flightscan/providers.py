@@ -1,0 +1,378 @@
+"""Where fares come from.
+
+GoogleFlightsProvider  Live Google Flights prices for your exact party (adults
+                       and children priced properly), through the open-source
+                       fast-flights package. No API key. One request per date
+                       pair, so it samples a few dates per month per run and
+                       rotates them, like flight-digests does.
+TravelpayoutsProvider  Aviasales' cache of prices that travellers found in the
+                       last few days: one request covers a whole month, so it
+                       is the cheap way to find which dates are low. Free API
+                       token from https://www.travelpayouts.com/ (Tools > API).
+DemoProvider           Made-up but realistic-looking fares, so you can try
+                       the scanner with no token. Never book from these.
+
+With a Travelpayouts token the scanner works in two stages (the "source
+chain" idea from flight-finder): the cache finds cheap dates for every month,
+then Google Flights re-prices the best ones live for your family.
+"""
+
+from __future__ import annotations
+
+import calendar
+import hashlib
+import os
+import random
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta
+
+
+@dataclass
+class Fare:
+    origin: str                 # KUL / SIN
+    destination: str            # city code, e.g. TYO
+    depart: date
+    ret: date
+    price_per_adult: float      # MYR, return trip, as sold (no extras)
+    airline: str                # IATA code of the main carrier
+    transfers_out: int
+    transfers_back: int
+    duration_min: int | None = None   # total flying + connection time, both ways
+    link: str | None = None
+    source: str = ""
+    extra: dict = field(default_factory=dict)
+    # Set when the source priced the whole party (Google Flights). Then the
+    # child-fare guesswork in scoring is skipped.
+    price_total: float | None = None
+
+    @property
+    def nights(self) -> int:
+        return (self.ret - self.depart).days
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["depart"], d["ret"] = self.depart.isoformat(), self.ret.isoformat()
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Fare":
+        d = dict(d)
+        d["depart"], d["ret"] = date.fromisoformat(d["depart"]), date.fromisoformat(d["ret"])
+        return cls(**d)
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+class TravelpayoutsProvider:
+    URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates"
+    name = "travelpayouts"
+
+    def __init__(self, token: str | None = None, session=None):
+        self.token = token or os.environ.get("TRAVELPAYOUTS_TOKEN")
+        if not self.token:
+            raise ProviderError(
+                "No TRAVELPAYOUTS_TOKEN. Get a free one at travelpayouts.com "
+                "(Tools > API), then: export TRAVELPAYOUTS_TOKEN=...  "
+                "Or run with --demo to try the scanner first.")
+        if session is None:
+            import requests
+            session = requests.Session()
+        self.session = session
+
+    def search(self, origin: str, destination: str, month: str,
+               max_transfers: int) -> list[Fare]:
+        params = {
+            "origin": origin,
+            "destination": destination,
+            "departure_at": month,       # YYYY-MM
+            "return_at": month,
+            "one_way": "false",
+            "direct": "true" if max_transfers == 0 else "false",
+            "currency": "myr",
+            "sorting": "price",
+            "unique": "false",
+            "limit": 1000,
+            "page": 1,
+        }
+        r = self.session.get(self.URL, params=params,
+                             headers={"X-Access-Token": self.token}, timeout=30)
+        if r.status_code == 401:
+            raise ProviderError("Travelpayouts rejected the token (401).")
+        r.raise_for_status()
+        body = r.json()
+        if not body.get("success", True):
+            raise ProviderError(f"Travelpayouts error: {body.get('error')}")
+        return [f for f in (self._parse(origin, destination, row)
+                            for row in body.get("data", [])) if f]
+
+    MONTHLY_URL = "https://api.travelpayouts.com/v1/prices/monthly"
+
+    def monthly_lows(self, origin: str, destination: str, max_transfers: int) -> dict[str, Fare]:
+        """Cheapest cached return fare per departure month, about a year ahead:
+        a quick way to seed the price baseline."""
+        r = self.session.get(self.MONTHLY_URL, params={
+            "origin": origin, "destination": destination, "currency": "myr"},
+            headers={"X-Access-Token": self.token}, timeout=30)
+        r.raise_for_status()
+        out = {}
+        for month, row in (r.json().get("data") or {}).items():
+            f = self._parse(origin, destination, row)
+            if f and max(f.transfers_out, f.transfers_back) <= max_transfers:
+                out[month[:7]] = f
+        return out
+
+    @staticmethod
+    def _parse(origin: str, destination: str, row: dict) -> Fare | None:
+        try:
+            dep = datetime.fromisoformat(row["departure_at"]).date()
+            ret = datetime.fromisoformat(row["return_at"]).date()
+        except (KeyError, TypeError, ValueError):
+            return None
+        link = row.get("link")
+        return Fare(
+            origin=origin,
+            destination=destination,
+            depart=dep,
+            ret=ret,
+            price_per_adult=float(row["price"]),
+            airline=row.get("airline", "??"),
+            transfers_out=int(row.get("transfers") or 0),
+            transfers_back=int(row.get("return_transfers", row.get("transfers")) or 0),
+            duration_min=row.get("duration"),
+            link=f"https://www.aviasales.com{link}" if link else None,
+            source="travelpayouts",
+            extra={"airports": f"{row.get('origin_airport', origin)}-"
+                               f"{row.get('destination_airport', destination)}"},
+        )
+
+
+# ------------------------------------------------------------ Google Flights
+
+class Health:
+    """Counts what happened to each request, so a broken scraper is noticed
+    (FareBot's daily canary idea): many requests and zero readable answers
+    means Google changed its page or blocked us."""
+
+    def __init__(self):
+        self.requests = self.ok = self.empty = self.failed = 0
+        self.last_error = ""
+
+    @property
+    def broken(self) -> bool:
+        return self.requests >= 5 and self.ok == 0 and self.failed > self.empty
+
+    def to_dict(self) -> dict:
+        return {"requests": self.requests, "ok": self.ok, "empty": self.empty,
+                "failed": self.failed, "last_error": self.last_error[:200],
+                "broken": self.broken}
+
+
+def _default_fetch(params: dict):
+    # Imported here so the alert job (which holds the secrets) never needs it.
+    from fast_flights import FlightQuery, Passengers, create_query, get_flights
+
+    legs = [FlightQuery(date=params["depart"], from_airport=params["origin"],
+                        to_airport=params["airport"], **params["hours"]),
+            FlightQuery(date=params["ret"], from_airport=params["airport"],
+                        to_airport=params["origin"])]
+    q = create_query(
+        flights=legs, trip="round-trip", seat="economy",
+        passengers=Passengers(adults=params["adults"], children=params["children"],
+                              infants_on_lap=params["infants"]),
+        currency="MYR", language="en", max_stops=params["max_stops"],
+        hide_separate_and_self_transfer=True,   # no re-checking bags with kids
+    )
+    return get_flights(q), q.url()
+
+
+class NoFlights(Exception):
+    pass
+
+
+class GoogleFlightsProvider:
+    name = "google"
+
+    def __init__(self, cfg: dict, fetch=None, sleep=time.sleep, slot: int | None = None):
+        g = cfg.get("google", {})
+        party = cfg["party"]
+        self.party = (party["adults"], party["children"], party.get("infants", 0))
+        self.nights = (cfg["search"]["nights_min"], cfg["search"]["nights_max"])
+        self.dates_per_month = g.get("dates_per_route_month", 2)
+        self.prefer_weekdays = g.get("prefer_departure_weekdays", [4, 5])
+        hours = g.get("departure_hours")
+        self.hours = ({"earliest_departure_hour": hours[0], "latest_departure_hour": hours[1]}
+                      if hours else {})
+        self.delay = g.get("delay_seconds", 2.0)
+        self.airports = {d["code"]: d.get("airports", [d["code"]]) for d in cfg["destinations"]}
+        self.fetch = fetch or self._fetch_default
+        self.sleep = sleep
+        # Which dates to sample rotates every 6 hours, so successive runs
+        # cover different days of the month.
+        self.slot = slot if slot is not None else int(time.time() // (6 * 3600))
+        self.health = Health()
+        self._fails_in_row = 0
+        self._paused = 0.0
+        self.gave_up = False
+
+    @staticmethod
+    def _fetch_default(params):
+        try:
+            return _default_fetch(params)
+        except ImportError as e:
+            raise RuntimeError("fast-flights is not installed: pip install -r requirements-scan.txt") from e
+
+    # -- date sampling
+    def sample_dates(self, origin: str, destination: str, month: str) -> list[tuple[date, date]]:
+        y, m = map(int, month.split("-"))
+        today = date.today()
+        days = [date(y, m, d) for d in range(1, calendar.monthrange(y, m)[1] + 1)
+                if date(y, m, d) > today + timedelta(days=2)]
+        if not days:
+            return []
+        rnd = random.Random(f"{origin}{destination}{month}{self.slot}")
+        preferred = [d for d in days if d.weekday() in self.prefer_weekdays] or days
+        picks = []
+        for i in range(self.dates_per_month):
+            pool = preferred if i % 2 == 0 else days
+            dep = rnd.choice(pool)
+            picks.append((dep, dep + timedelta(days=rnd.randint(*self.nights))))
+        return sorted(set(picks))
+
+    def search(self, origin: str, destination: str, month: str, max_transfers: int) -> list[Fare]:
+        fares = []
+        for dep, ret in self.sample_dates(origin, destination, month):
+            fares += self.price(origin, destination, dep, ret, max_transfers)
+        return fares
+
+    # -- one date pair, every airport of the city
+    def price(self, origin, destination, dep, ret, max_transfers) -> list[Fare]:
+        out = []
+        for airport in self.airports.get(destination, [destination]):
+            out += self._one(origin, destination, airport, dep, ret, max_transfers)
+        return out
+
+    def _one(self, origin, destination, airport, dep, ret, max_transfers) -> list[Fare]:
+        adults, children, infants = self.party
+        params = {"origin": origin, "airport": airport, "depart": dep.isoformat(),
+                  "ret": ret.isoformat(), "adults": adults, "children": children,
+                  "infants": infants, "max_stops": max_transfers, "hours": self.hours}
+        if self.gave_up:
+            return []
+        if self._paused:
+            self.sleep(self._paused)
+        self.health.requests += 1
+        try:
+            result, url = self.fetch(params)
+        except Exception as e:  # noqa: BLE001
+            if type(e).__name__ == "FlightsNotFound":
+                self.health.empty += 1
+                self._fails_in_row = 0
+                return []
+            self.health.failed += 1
+            self.health.last_error = f"{type(e).__name__}: {e}"
+            self._fails_in_row += 1
+            if self._fails_in_row >= 6:
+                self.gave_up = True   # blocked or page changed: stop for this run
+                return []
+            if self._fails_in_row >= 3:
+                # Probably rate-limited: back off 1, 2, 4 ... up to 15 minutes
+                # instead of hammering Google (FareBot's approach).
+                self._paused = min(900, max(60, self._paused * 2 or 60))
+            return []
+        self._fails_in_row, self._paused = 0, 0.0
+        self.health.ok += 1
+        self.sleep(self.delay)
+        return [f for f in (self._to_fare(r, origin, destination, airport, dep, ret, url)
+                            for r in result) if f]
+
+    @staticmethod
+    def _to_fare(r, origin, destination, airport, dep, ret, url) -> Fare | None:
+        if not getattr(r, "price", None):
+            return None
+        segs = list(getattr(r, "flights", []) or [])
+        stops = max(0, len(segs) - 1)
+        flying = sum((s.duration or 0) for s in segs)
+        names = list(getattr(r, "airlines", []) or [])
+        code = r.type if r.type and r.type != "multi" else (names[0] if names else "??")
+        return Fare(
+            origin=origin, destination=destination, depart=dep, ret=ret,
+            price_per_adult=0.0, price_total=float(r.price), airline=code,
+            transfers_out=stops, transfers_back=stops,   # return leg assumed similar
+            duration_min=int(flying * 2 + stops * 2 * 90) if flying else None,
+            link=url, source="google",
+            extra={"airports": f"{origin}-{airport}", "airline_names": names},
+        )
+
+
+# ---------------------------------------------------------------- demo data
+
+# Rough round-trip economy level per adult, MYR, from KUL with a budget carrier
+_DEMO_BASE = {"TYO": 1500, "OSA": 1400, "SPK": 1750, "FUK": 1650,
+              "SEL": 1300, "PUS": 1500, "CJU": 1450}
+# Month price level (school holidays, festivals, sakura, autumn leaves)
+_DEMO_SEASON = {1: 0.95, 2: 0.9, 3: 1.05, 4: 1.2, 5: 0.95, 6: 1.0,
+                7: 1.0, 8: 1.05, 9: 0.9, 10: 1.1, 11: 1.15, 12: 1.35}
+_DEMO_CARRIERS = {
+    "KUL": {"budget": "D7", "full": ["MH", "JL", "NH", "KE", "OZ"]},
+    "SIN": {"budget": "TR", "full": ["SQ", "JL", "NH", "KE", "OZ"]},
+}
+_DEMO_DIRECT = {  # routes the demo pretends are flown non-stop
+    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU"},
+    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU"},
+}
+
+
+class DemoProvider:
+    """Made-up fares. Prices wobble from run to run (a new "run" every 6 hours,
+    or set FLIGHTSCAN_DEMO_SLOT), and now and then a budget airline holds a
+    sale, so the baseline, BUY alerts and promotion detector can be tried."""
+    name = "demo"
+
+    def __init__(self, nights=(6, 11), slot: int | None = None):
+        self.nights = nights
+        env = os.environ.get("FLIGHTSCAN_DEMO_SLOT")
+        self.slot = slot if slot is not None else int(env) if env else int(time.time() // 21600)
+
+    def _sale(self, origin: str) -> float:
+        rnd = random.Random(f"sale{self.slot}{origin}")
+        return 0.68 if rnd.random() < 0.06 else 1.0
+
+    def search(self, origin: str, destination: str, month: str,
+               max_transfers: int) -> list[Fare]:
+        seed = int(hashlib.sha1(f"{origin}{destination}{month}".encode()).hexdigest(), 16)
+        rnd = random.Random(seed)
+        wobble = random.Random(f"{seed}{self.slot}")
+        y, m = map(int, month.split("-"))
+        base = _DEMO_BASE.get(destination, 1600) * _DEMO_SEASON[m]
+        if origin == "SIN":
+            base *= 1.05
+        direct = destination in _DEMO_DIRECT[origin]
+        sale = self._sale(origin)
+        fares = []
+        for i in range(6):
+            budget = i % 2 == 0
+            day = rnd.randint(1, 20)
+            dep = date(y, m, day)
+            ret = dep + timedelta(days=rnd.randint(*self.nights))
+            stops = 0 if direct else 1
+            if not budget and rnd.random() < 0.35:
+                stops = 1  # cheaper connection on a full-service airline
+            if stops > max_transfers:
+                continue
+            price = base * (1.0 if budget else 1.55) * rnd.uniform(0.85, 1.25)
+            price *= wobble.uniform(0.9, 1.12)
+            if budget:
+                price *= sale
+            if stops and not budget:
+                price *= 0.82
+            carriers = _DEMO_CARRIERS[origin]
+            airline = carriers["budget"] if budget else rnd.choice(carriers["full"])
+            hours = {"TYO": 7, "OSA": 6.5, "SPK": 8, "FUK": 6, "SEL": 6.5,
+                     "PUS": 6, "CJU": 6}.get(destination, 7)
+            dur = int((hours * 2 + stops * 2 * 3.5) * 60)
+            fares.append(Fare(origin, destination, dep, ret, round(price, 0),
+                              airline, stops, stops, dur, None, "demo"))
+        return fares
