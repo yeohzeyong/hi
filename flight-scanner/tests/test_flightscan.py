@@ -411,3 +411,21 @@ def test_baseline_command_and_bootstrap(tmp_path, monkeypatch, capsys):
                  "--cities", "TYO", "--history", str(hist)]) == 0
     out = capsys.readouterr().out
     assert "Seeded the baseline for 1" in out and "fare cache" in out
+
+
+def test_travelpayouts_sends_the_market_of_the_origin():
+    seen = []
+
+    class R:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"success": True, "data": []}
+
+    class S:
+        def get(self, url, params=None, headers=None, timeout=None):
+            seen.append(params.get("market"))
+            return R()
+    tp = TravelpayoutsProvider("t", S(), markets={"KUL": "my", "SIN": "sg"})
+    tp.search("KUL", "TYO", "2027-10", 0)
+    tp.search("SIN", "TYO", "2027-10", 0)
+    assert seen == ["my", "my", "sg", "sg"]

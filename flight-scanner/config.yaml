@@ -16,9 +16,11 @@ party:
 origins:
   KUL:
     name: Kuala Lumpur
+    market: my              # fare cache: fares found by searches in Malaysia
     extra_cost_per_person: 0
   SIN:
     name: Singapore
+    market: sg
     # Getting from KL to Changi and back (coach about RM60-90 each way, plus
     # one hotel night if the flight leaves early). 0 = compare ticket prices only.
     extra_cost_per_person: 0

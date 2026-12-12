@@ -97,6 +97,11 @@ def _google_available() -> bool:
         return False
 
 
+def _markets(cfg: dict) -> dict:
+    """Fare-cache market per origin, e.g. {"KUL": "my", "SIN": "sg"}."""
+    return {code: o["market"] for code, o in cfg.get("origins", {}).items() if o.get("market")}
+
+
 def fetch_fares(args, cfg) -> dict | None:
     """Collect raw fares. Returns {"fares", "months", "provider", "health"}."""
     s = cfg["search"]
@@ -125,7 +130,7 @@ def fetch_fares(args, cfg) -> dict | None:
                                        cfg=cfg)), "demo"
     elif source == "travelpayouts" or (source == "auto" and token):
         try:
-            fares = run(TravelpayoutsProvider())
+            fares = run(TravelpayoutsProvider(markets=_markets(cfg)))
         except ProviderError as e:
             print(e, file=sys.stderr)
             return None
@@ -385,7 +390,7 @@ def cmd_baseline(args, cfg) -> int:
 
 def bootstrap(hist: dict, cfg: dict, jobs) -> int:
     """Seed with the fare cache's cheapest price per month for the next year."""
-    tp = TravelpayoutsProvider()
+    tp = TravelpayoutsProvider(markets=_markets(cfg))
     dests = {d["code"]: d for d in cfg["destinations"]}
     wanted = {(o, d["code"], m) for o, d, m in jobs}
     n = 0

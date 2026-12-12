@@ -70,7 +70,10 @@ class TravelpayoutsProvider:
     URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates"
     name = "travelpayouts"
 
-    def __init__(self, token: str | None = None, session=None):
+    def __init__(self, token: str | None = None, session=None, markets: dict | None = None):
+        # Which country's searches the cache comes from. Without it the API
+        # may fall back to the Russian market, which has few KL/SG fares.
+        self.markets = markets or {}
         self.token = token or os.environ.get("TRAVELPAYOUTS_TOKEN")
         if not self.token:
             raise ProviderError(
@@ -112,6 +115,8 @@ class TravelpayoutsProvider:
             "limit": 1000,
             "page": 1,
         }
+        if self.markets.get(origin):
+            params["market"] = self.markets[origin]
         r = self.session.get(self.URL, params=params,
                              headers={"X-Access-Token": self.token}, timeout=30)
         if r.status_code == 401:
