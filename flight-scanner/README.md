@@ -133,9 +133,10 @@ Every scan writes `output/report.html`, which contains:
 `.github/workflows/flight-scanner.yml` already does this. Your computer can stay off.
 
 1. **Settings → Secrets and variables → Actions**:
-   * `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`: the auction tracker already has
-     these, so alerts come from the same bot. For another chat, such as the
-     family group, add `FLIGHT_TELEGRAM_CHAT_ID`.
+   * `FLIGHT_TELEGRAM_BOT_TOKEN` and `FLIGHT_TELEGRAM_CHAT_ID`: a Telegram bot
+     just for flights (make one with @BotFather; get your chat ID from
+     @userinfobot). Without them, the scanner uses the auction tracker's
+     `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`, so alerts come from that bot.
    * Optional: `TRAVELPAYOUTS_TOKEN` (free from travelpayouts.com → Tools → API).
      It checks more dates per run and lets you run
      `python -m flightscan baseline --bootstrap` to get a baseline on day one.
