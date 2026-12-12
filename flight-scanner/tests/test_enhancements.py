@@ -875,3 +875,47 @@ def test_coverage_counts_recent_checks_and_prices(cfg):
     trips = [SimpleNamespace(route_key="SIN-PER-2027-09")]
     text = coverage(hist, jobs, trips)
     assert text.startswith("Coverage: 2 of 3 city-months") and "KUL-SEL-2027-04" in text
+
+
+def _google_page(payload) -> str:
+    import json
+    return ("<html><body><script class=\"ds:1\" nonce=\"x\">AF_initDataCallback({key: 'ds:1', "
+            f"hash: '1', data:{json.dumps(payload)}, sideChannel: {{}}}});</script></body></html>")
+
+
+def _seg(frm, to, hour, minutes):
+    sf = [None] * 23
+    sf[3], sf[6], sf[8], sf[11] = frm, to, [hour], minutes
+    return sf
+
+
+def test_google_parser_reads_best_flights_and_skips_broken_entries():
+    pytest.importorskip("selectolax")
+    from flightscan.providers import parse_google
+    best = [
+        [["TR", ["Scoot"], [_seg("SIN", "TPE", 7, 290)]], [[None, 458]]],
+        [["AK", ["AirAsia"], [_seg("SIN", "TPE", 9, 300)]], None],      # no fare shown
+        [["CI"], [[None, 600]]],                                         # broken entry
+    ]
+    payload = [None, None, [best], None, None, None, None, None]         # payload[3] empty
+    out = parse_google(_google_page(payload))
+    assert [(r.type, r.price) for r in out] == [("TR", 458)]
+    assert out[0].flights[0].departure.time == (7, 0)
+    assert out[0].flights[0].duration == 290
+
+    other = [[["CI", ["China Airlines"], [_seg("SIN", "TPE", 13, 280)]], [[None, 610]]]]
+    both = [None, None, [best], [other], None, None, None, None]
+    assert sorted(r.price for r in parse_google(_google_page(both))) == [458, 610]
+
+
+def test_google_parser_no_flights_and_bad_page():
+    pytest.importorskip("selectolax")
+    from flightscan.providers import NoFlightsFound, parse_google
+    empty = [None, None, None, None, None, None, None, None]
+    assert parse_google(_google_page(empty)) == []
+    with pytest.raises(ValueError):
+        parse_google("<html>Verifying you are human</html>")
+    page = ("<script class=\"ds:1\">AF_initDataCallback({key: 'ds:1', hash: '1', "
+            "data:[1], errorHasStatus: true, sideChannel: {}});</script>")
+    with pytest.raises(NoFlightsFound):
+        parse_google(page)

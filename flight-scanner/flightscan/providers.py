@@ -231,7 +231,6 @@ class Health:
 def _default_fetch(params: dict):
     # Imported here so the alert job (which holds the secrets) never needs it.
     from fast_flights import FlightQuery, Passengers, create_query
-    from fast_flights.parser import parse
     from primp import Client
 
     legs = [FlightQuery(date=params["depart"], from_airport=params["origin"],
@@ -256,10 +255,71 @@ def _default_fetch(params: dict):
         if res.status_code == 429:
             raise GoogleBlocked("Google rate limit (HTTP 429)")
         if "<title>Verifying" not in (res.text or "")[:5000]:
-            return parse(res.text), q.url()
+            return parse_google(res.text), q.url()
         if attempt == 0:
             time.sleep(1.5)
     raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
+
+
+def parse_google(html: str) -> list:
+    """Read the flights out of a Google Flights results page.
+
+    fast-flights 3.1.0 reads only the "other flights" list (payload[3]).
+    Google puts the top results in a separate "best flights" list
+    (payload[2]), and when every result is there payload[3] is empty. That
+    page then crashed ("'NoneType' object is not subscriptable") or looked
+    like "no flights". Both lists are read here, as punitarani/fli and
+    fast-flights' own later fix do. A fare shown without a price, or one
+    odd entry, is skipped instead of losing the whole page.
+    """
+    import json
+    from types import SimpleNamespace as NS
+    from selectolax.lexbor import LexborHTMLParser
+
+    script = LexborHTMLParser(html).css_first(r"script.ds\:1")
+    if script is None:
+        raise ValueError("no results data in the page")
+    data = script.text().split("data:", 1)[1].rsplit(",", 1)[0]
+    if data.endswith("errorHasStatus: true"):
+        raise NoFlightsFound("no flights found")
+    payload = json.loads(data)
+
+    def at(x, *path):
+        for i in path:
+            if not isinstance(x, list) or len(x) <= i:
+                return None
+            x = x[i]
+        return x
+
+    out, seen = [], set()
+    for section in (at(payload, 2, 0), at(payload, 3, 0)):
+        for k in section or []:
+            try:
+                flight, price = k[0], at(k, 1, 0, 1)
+                if not price:
+                    continue
+                segs = [NS(duration=sf[11],
+                           departure=NS(time=_js_time(sf[8])),
+                           from_code=sf[3], to_code=sf[6])
+                        for sf in flight[2]]
+                key = (price, tuple((s.from_code, s.to_code, s.departure.time) for s in segs))
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append(NS(type=flight[0], price=price, airlines=flight[1], flights=segs))
+            except (IndexError, TypeError, KeyError):
+                continue
+    return out
+
+
+def _js_time(value) -> tuple[int, int]:
+    """Google drops zero parts of a time: [8] is 08:00, [None, 31] is 00:31."""
+    padded = [*(value or []), None, None]
+    return (padded[0] or 0, padded[1] or 0)
+
+
+class NoFlightsFound(Exception):
+    """Google answered: no flights for these dates (counted as "no flights")."""
 
 
 class NoFlights(Exception):
@@ -390,7 +450,7 @@ class GoogleFlightsProvider:
             result, url = self.fetch(params)
         except Exception as e:  # noqa: BLE001
             self.health.seconds += self.clock() - t0
-            if type(e).__name__ == "FlightsNotFound":
+            if type(e).__name__ in ("FlightsNotFound", "NoFlightsFound"):
                 self.health.empty += 1
                 self._fails_in_row = 0
                 return []
