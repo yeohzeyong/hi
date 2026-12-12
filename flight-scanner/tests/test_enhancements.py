@@ -704,3 +704,40 @@ def test_to_trips_counts_why_fares_were_dropped():
                       mk(date(2027, 3, 20), date(2027, 3, 30), 1)],   # one stop
                      cfg, stats)
     assert len(trips) == 1 and stats["leave"] == 1 and stats["stops"] == 1
+
+
+def test_with_the_fare_cache_google_still_explores(cfg, tmp_path, monkeypatch):
+    """A thin fare cache must not shrink the scan: Google re-prices the cache's
+    best dates, then spends the rest of its budget exploring."""
+    import json
+    from datetime import date
+    import flightscan.__main__ as m
+    from flightscan.providers import Fare, GoogleFlightsProvider
+
+    calls = []
+
+    class TP:
+        def __init__(self, **kw): pass
+        def search(self, origin, dest, month, max_t):
+            if (origin, dest, month) == ("KUL", "TPE", "2027-03"):
+                return [Fare("KUL", "TPE", date(2027, 3, 20), date(2027, 3, 30), 700, "D7", 0, 0,
+                             source="travelpayouts")]
+            return []
+
+    class G(GoogleFlightsProvider):
+        def __init__(self, cfg, **kw):
+            def fetch(p):
+                calls.append((p["airport"], p["depart"]))
+                raise type("FlightsNotFound", (Exception,), {})("no flights")   # answered
+            super().__init__(cfg, fetch=fetch, sleep=lambda s: None, slot=1, **kw)
+    monkeypatch.setattr(m, "TravelpayoutsProvider", TP)
+    monkeypatch.setattr(m, "GoogleFlightsProvider", G)
+    monkeypatch.setattr(m, "_google_available", lambda: True)
+    monkeypatch.setenv("TRAVELPAYOUTS_TOKEN", "x")
+    out = tmp_path / "f.json"
+    m.main(["scan", "--save", str(out), "--no-report", "--history", str(tmp_path / "h.json")])
+    d = json.loads(out.read_text())
+    assert d["provider"] == "travelpayouts + google"
+    assert calls[0] == ("TPE", "2027-03-20")                  # cache's find re-priced first
+    assert len(calls) > 10                                    # then exploration
+    assert any(f["source"] == "travelpayouts" for f in d["fares"])   # cache fare kept

@@ -396,7 +396,7 @@ class GoogleFlightsProvider:
                 return []
             self._fails_in_row += 1
             if self._fails_in_row >= 5:
-                # Blocked or page changed: stop for this run. The next run, 6
+                # Blocked or page changed: stop for this run. The next run, 2
                 # hours later, is the real back-off; waiting minutes inside a
                 # run only burns the job's time.
                 self.gave_up = True

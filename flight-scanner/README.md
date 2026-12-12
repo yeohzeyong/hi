@@ -275,11 +275,14 @@ When Google stops answering, the run pauses once (30 s) and then gives up
 until the next run, instead of waiting minutes. It always finishes well
 inside GitHub's 30-minute limit and saves what it found.
 
-**Best results: add the free `TRAVELPAYOUTS_TOKEN`.** One fare-cache request
-covers a **whole month of dates** in under a second, so every run sees every
-city-month. Google then re-prices only the 15 most promising dates live for
-your family. This funnel (cheap and wide first, then exact) is the most
-efficient setup.
+**With the free `TRAVELPAYOUTS_TOKEN`**, each run also reads the fare cache,
+which covers a whole month of dates in under a second. Google first re-prices
+the cache's best finds (only dates that fit your rules), then spends the rest
+of its budget exploring as usual. The cache only holds fares that Aviasales
+users searched in the last 48 hours, and few of them search from KL or
+Singapore: in December 2026 it had fares for about a third of the
+city-months, mostly trips too short for your leave. So it adds to Google
+rather than replacing it.
 
 ## Quick start
 
