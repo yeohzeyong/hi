@@ -117,6 +117,7 @@ def test_small_busy_period_does_not_block_a_buy(cfg):
 # --------------------------------------------------------- whole-trip cost
 
 def test_ground_costs_and_per_day(cfg):
+    cfg["estimate_ground_costs"] = True
     t = build_trip(_fare(), _dest(cfg, "TPE"), cfg)
     assert t.hotel_part > 0 and t.daily_part > 0
     assert t.trip_total == t.family_total + t.hotel_part + t.daily_part
@@ -125,7 +126,9 @@ def test_ground_costs_and_per_day(cfg):
     assert tokyo.hotel_part > t.hotel_part     # Tokyo costs more on the ground
 
 
-def test_cheap_flight_to_dear_city_loses_to_cheap_city(cfg):
+def test_cheap_flight_to_dear_city_loses_to_cheap_city(family_cfg):
+    cfg = family_cfg
+    cfg["estimate_ground_costs"] = True
     a = build_trip(_fare(destination="TYO", price_per_adult=950), _dest(cfg, "TYO"), cfg)
     b = build_trip(_fare(destination="TPE", price_per_adult=1000), _dest(cfg, "TPE"), cfg)
     a.comfort = b.comfort = 90
@@ -174,7 +177,8 @@ INSIGHT = {"price_insights": {"lowest_price": 4100, "price_level": "Low",
                               "typical_price_range": [4500, 6000]}}
 
 
-def test_lookup_asks_for_the_exact_family_search(cfg):
+def test_lookup_asks_for_the_exact_family_search(family_cfg):
+    cfg = family_cfg
     t = build_trip(_fare(destination="TYO"), _dest(cfg, "TYO"), cfg)
     s = FakeSession(INSIGHT)
     ins = insights.lookup(t, cfg, "k", s)
@@ -285,6 +289,7 @@ def test_send_document_without_telegram(monkeypatch, tmp_path):
 
 
 def test_alert_and_digest_show_the_whole_trip(cfg):
+    cfg["estimate_ground_costs"] = True
     from flightscan.watch import Deal
     t = build_trip(_fare(extra={"depart_hour": 1}), _dest(cfg, "TPE"), cfg)
     t.comfort = 90
@@ -549,6 +554,74 @@ def test_searches_skip_big_busy_periods_and_prefer_midweek(cfg):
     assert sum(dep.weekday() in (1, 2) for dep, _ in pairs) >= len(pairs) // 2
 
 
-def test_family_shares_checked_bags(cfg):
+def test_family_shares_checked_bags(family_cfg):
+    cfg = family_cfg
     t = build_trip(_fare(airline="D7"), _dest(cfg, "TPE"), cfg)
     assert t.extras_part == 4 * (80 + 100) + 2 * 300
+
+
+# ------------------------------------------------------ leave and weekends
+
+def test_leave_rules(cfg):
+    from flightscan import leave
+    hol = leave.holidays(cfg)
+    # Sat 16 Jan -> Tue 26 Jan 2027: 11 days, both weekends, Thaipusam (Fri 22) saves a day
+    d = leave.describe(date(2027, 1, 16), date(2027, 1, 26), cfg, hol)
+    assert d == {"days": 11, "leave": 6, "weekends": 2, "holidays": ["Thaipusam"]}
+    assert leave.fits(date(2027, 1, 16), date(2027, 1, 26), cfg, hol)
+    assert leave.fits(date(2027, 1, 16), date(2027, 1, 27), cfg, hol)        # holiday buys a day
+    assert not leave.fits(date(2027, 3, 1), date(2027, 3, 5), cfg, hol)      # too short
+    assert not leave.fits(date(2027, 4, 5), date(2027, 4, 20), cfg, hol)     # too much leave
+
+
+def test_trip_pairs_fit_and_include_both_weekend_shapes(cfg):
+    from flightscan import leave
+    pairs = leave.trip_pairs("2027-04", cfg, today=date(2027, 1, 1))
+    assert pairs and all(leave.fits(a, b, cfg) for a, b in pairs)
+    assert (date(2027, 4, 3), date(2027, 4, 13)) in pairs         # Sat -> Tue, both weekends
+    assert (date(2027, 4, 8), date(2027, 4, 18)) in pairs         # Thu -> Sun, both weekends
+    assert all(a.month == 4 for a, _ in pairs)
+
+
+def test_price_ranking_prefers_weekends_and_holidays_when_close(cfg):
+    a = build_trip(_fare(depart=date(2027, 1, 18), ret=date(2027, 1, 26), price_per_adult=600),
+                   _dest(cfg, "TPE"), cfg)                     # Mon -> Tue, 1 weekend
+    b = build_trip(_fare(depart=date(2027, 1, 16), ret=date(2027, 1, 26), price_per_adult=630),
+                   _dest(cfg, "TPE"), cfg)                     # both weekends + Thaipusam
+    c = build_trip(_fare(depart=date(2027, 1, 9), ret=date(2027, 1, 19), price_per_adult=700),
+                   _dest(cfg, "TPE"), cfg)                     # both weekends but RM 100 more
+    for t in (a, b, c):
+        t.comfort = 90
+    ranked = rank([c, a, b], cfg["weights"])
+    assert [t.family_total for t in ranked] == [630, 600, 700]
+    assert "cheapest" in a.tags and "cheapest" not in b.tags
+
+
+def test_bad_weather_sinks_even_if_cheapest(cfg):
+    a = build_trip(_fare(price_per_adult=400), _dest(cfg, "TPE"), cfg)
+    b = build_trip(_fare(price_per_adult=900), _dest(cfg, "TPE"), cfg)
+    a.comfort, b.comfort = 60, 90
+    assert rank([a, b], cfg["weights"])[0] is b
+
+
+def test_per_person_alert(cfg):
+    from flightscan.watch import Deal
+    t = build_trip(_fare(depart=date(2027, 1, 16), ret=date(2027, 1, 26), price_per_adult=630,
+                         airline="D7"), _dest(cfg, "TPE"), cfg)
+    t.comfort = 90
+    assert t.family_total == 630 and t.extras_part == 0        # ticket only, one adult
+    b = _base(900, 800, 700, "history")
+    v = verdict(t, b, RULES, date(2027, 1, 1))
+    text = format_alert(Deal(t, v), cfg["party"], "https://example.test", cfg.get("alerts"))
+    assert "RM 630 per person, return, direct" in text
+    assert "6 days of leave, both weekends, 🎉 Thaipusam" in text
+    assert "family" not in text.lower()
+
+
+def test_scan_keeps_only_trips_that_fit_leave(cfg):
+    from flightscan.__main__ import to_trips
+    ok = _fare(depart=date(2027, 1, 16), ret=date(2027, 1, 26))
+    short = _fare(depart=date(2027, 1, 16), ret=date(2027, 1, 20))
+    long_ = _fare(depart=date(2027, 1, 4), ret=date(2027, 1, 22))
+    trips = to_trips([ok, short, long_], cfg)
+    assert [(t.fare.depart, t.fare.ret) for t in trips] == [(ok.depart, ok.ret)]

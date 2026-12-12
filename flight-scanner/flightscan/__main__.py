@@ -26,6 +26,7 @@ from .providers import (DemoProvider, Fare, GoogleFlightsProvider, ProviderError
 from .report import google_flights_link, print_seasons, print_trips, write_html
 from . import insights
 from .scoring import build_trip, in_windows, rank, travel_windows, window_months
+from . import leave
 from .planner import plan_google, remember
 from .watch import (Msg, find_deals, send_document, format_alert, format_digest, format_promo, health_messages,
                     judge, load_history, new_promos, save_history, send, update_history)
@@ -120,7 +121,8 @@ def fetch_fares(args, cfg) -> dict | None:
     if windows:
         print("Only inside: " + "; ".join(f"{n} {a:%d %b}–{b:%d %b %Y}" for a, b, n in windows))
     if source == "demo":
-        fares, name = run(DemoProvider((s["nights_min"], s["nights_max"]), windows=windows)), "demo"
+        fares, name = run(DemoProvider((s["nights_min"], s["nights_max"]), windows=windows,
+                                       cfg=cfg)), "demo"
     elif source == "travelpayouts" or (source == "auto" and token):
         try:
             fares = run(TravelpayoutsProvider())
@@ -206,13 +208,17 @@ def to_trips(fares: list[Fare], cfg: dict):
     s = cfg["search"]
     dests = {d["code"]: d for d in cfg["destinations"]}
     windows = travel_windows(cfg)
+    hol = leave.holidays(cfg)
     trips = []
     for f in fares:
         if f.destination not in dests:
             continue
         if not in_windows(f.depart, f.ret, windows):
             continue
-        if not (s["nights_min"] <= f.nights <= s["nights_max"]):
+        if cfg.get("trip"):
+            if not leave.fits(f.depart, f.ret, cfg, hol):
+                continue
+        elif not (s["nights_min"] <= f.nights <= s["nights_max"]):
             continue
         if max(f.transfers_out, f.transfers_back) > s.get("max_transfers", 0):
             continue

@@ -84,11 +84,26 @@ class TravelpayoutsProvider:
 
     def search(self, origin: str, destination: str, month: str,
                max_transfers: int) -> list[Fare]:
+        """Cached return fares leaving in `month`, coming back that month or
+        the next (two requests: trips late in a month return the month after)."""
+        y, m = map(int, month.split("-"))
+        nxt = f"{y + (m == 12)}-{m % 12 + 1:02d}"
+        out, seen = [], set()
+        for back in (month, nxt):
+            for f in self._search(origin, destination, month, back, max_transfers):
+                key = (f.depart, f.ret, f.airline, f.price_per_adult)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(f)
+        return out
+
+    def _search(self, origin: str, destination: str, month: str, back: str,
+                max_transfers: int) -> list[Fare]:
         params = {
             "origin": origin,
             "destination": destination,
             "departure_at": month,       # YYYY-MM
-            "return_at": month,
+            "return_at": back,
             "one_way": "false",
             "direct": "true" if max_transfers == 0 else "false",
             "currency": "myr",
@@ -265,6 +280,7 @@ class GoogleFlightsProvider:
         self.out_of_budget = False
         self.airports = {d["code"]: d.get("airports", [d["code"]]) for d in cfg["destinations"]}
         self.country = {d["code"]: d.get("country") for d in cfg["destinations"]}
+        self.cfg = cfg
         limit = g.get("avoid_peak_penalty", 10)
         self.big_peaks = [(date.fromisoformat(str(p["start"])), date.fromisoformat(str(p["end"])),
                            p.get("where", "all")) for p in cfg.get("peaks", [])
@@ -287,7 +303,24 @@ class GoogleFlightsProvider:
             raise RuntimeError("fast-flights is not installed: pip install -r requirements-scan.txt") from e
 
     # -- date sampling
+    def _calm(self, destination: str, dep: date, ret: date) -> bool:
+        country = self.country.get(destination)
+        return not any(s <= ret and dep <= e and w in ("all", country) for s, e, w in self.big_peaks)
+
     def sample_dates(self, origin: str, destination: str, month: str) -> list[tuple[date, date]]:
+        if self.cfg.get("trip"):
+            # only dates that fit your leave; busy periods skipped if possible
+            from .leave import trip_pairs
+            pairs = trip_pairs(month, self.cfg, windows=self.windows)
+            pairs = [p for p in pairs if self._calm(destination, *p)] or pairs
+            if not pairs:
+                return []
+            rnd = random.Random(f"{origin}{destination}{month}{self.slot}")
+            cheap_days = [p for p in pairs if p[0].weekday() in self.prefer_weekdays] or pairs
+            picks = []
+            for i in range(self.dates_per_month):
+                picks.append(rnd.choice(cheap_days if i % 2 == 0 else pairs))
+            return sorted(set(picks))
         days = candidate_departures(month, self.nights, self.windows)
         # Busy periods (New Year, CNY, Golden Week...) are dear and score
         # badly anyway: spend the searches on other dates when there are any.
@@ -423,8 +456,9 @@ class DemoProvider:
     sale, so the baseline, BUY alerts and promotion detector can be tried."""
     name = "demo"
 
-    def __init__(self, nights=(6, 11), slot: int | None = None, windows=()):
+    def __init__(self, nights=(6, 11), slot: int | None = None, windows=(), cfg: dict | None = None):
         self.nights = nights
+        self.cfg = cfg if cfg and cfg.get("trip") else None
         self.windows = list(windows)
         env = os.environ.get("FLIGHTSCAN_DEMO_SLOT")
         self.slot = slot if slot is not None else int(env) if env else int(time.time() // 21600)
@@ -445,13 +479,22 @@ class DemoProvider:
         direct = destination in _DEMO_DIRECT[origin]
         sale = self._sale(origin)
         fares = []
-        days = candidate_departures(month, self.nights, self.windows, today=date(2000, 1, 1))
-        if not days:
+        if self.cfg:
+            from .leave import trip_pairs
+            pairs = trip_pairs(month, self.cfg, today=date(2000, 1, 1), windows=self.windows)
+            days = None
+        else:
+            pairs = None
+            days = candidate_departures(month, self.nights, self.windows, today=date(2000, 1, 1))
+        if not (pairs or days):
             return []
         for i in range(6):
             budget = i % 2 == 0
-            dep = rnd.choice(days)
-            ret = fit_return(dep, rnd.randint(*self.nights), self.nights, self.windows)
+            if pairs:
+                dep, ret = rnd.choice(pairs)
+            else:
+                dep = rnd.choice(days)
+                ret = fit_return(dep, rnd.randint(*self.nights), self.nights, self.windows)
             if not ret:
                 continue
             stops = 0 if direct else 1

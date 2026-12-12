@@ -1,24 +1,45 @@
-# Family flight scanner: Japan, Korea & Taiwan from KL or Singapore
+# Flight scanner: Japan, Korea & Taiwan from KL or Singapore
 
-A personal flight-deal watcher for a family trip. It:
-
-1. looks only at months when the weather is **comfortable, neither too cold
-   nor too hot**;
-2. looks only at **direct flights** from Kuala Lumpur (KUL) or Singapore (SIN);
-3. works out what the **whole holiday really costs**: fares, budget-airline
-   bags, meals and seats, getting to Singapore, and an estimate of hotel and
-   daily spending, so trips are ranked by **cost per holiday day**;
-4. builds a **price baseline** for every route and month: normal, cheap and
-   promotion level;
-5. messages you on Telegram **only when a trip is cheap AND worth it**, when an
-   **airline promotion** starts, or when a possible **mistake fare** appears;
-6. can stick to **school holidays** (Malaysian or Singapore calendar), if
-   that is when you can travel;
-7. asks **Google Flights itself** whether today's price is low, typical or
-   high, for a fair verdict on day one (optional).
+A personal flight-deal watcher. It looks for the **cheapest return ticket
+per person, direct**, from Kuala Lumpur (KUL) or Singapore (SIN), on dates
+that fit your leave, in months with good weather, and messages you on
+Telegram when one is cheap.
 
 Destinations: Tokyo (NRT/HND), Osaka (KIX), Sapporo (CTS), Fukuoka, Seoul (ICN),
 Busan, Jeju, **Taipei (TPE) and Kaohsiung (KHH)**.
+
+## The rules, in one place
+
+| Rule | Setting in `config.yaml` |
+|---|---|
+| Price = one adult, return, direct, ticket only (no bags, no hotel) | `party`, `search.max_transfers: 0` |
+| Good weather only: months that are too cold, too hot or rainy are never searched | `search.min_weather_score` |
+| Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
+| Cheapest first. Trips within RM 50 of each other: both weekends first, then a public holiday inside, then better weather | `weights.mode: price`, `weights.prefer_within` |
+| Alert only when the price is cheap for that route and month (or a promotion / mistake fare) | `alerts` |
+
+With 7 weekdays and 7 days of leave, typical trips are:
+* **Sat → Tue 11 days later**, or **Thu → Sun**: both weekends, 7 days of leave;
+* **Mon → Tue next week**: 9 days, one weekend, 7 days of leave (often cheaper:
+  midweek flights);
+* any of these with a **public holiday inside**: one day less leave, or one day longer.
+
+Example message:
+
+```
+🔥 BUY NOW: promotion price
+✈️ KUL → Taipei, Taiwan
+Sat 16 Jan – Tue 26 Jan 2027 (10 nights)
+🗓️ 11 days, 6 days of leave, both weekends, 🎉 Thaipusam
+AirAsia X (budget), direct
+💰 RM 630 per person, return, direct
+📊 Normal RM 1,090 · cheap under RM 960 · promo under RM 820
+[ ✈️ Check & track on Google Flights ]
+```
+
+Want a whole-family total instead? Set `party` to your family and turn on
+`budget_extras_per_person`, `budget_checked_bags` and `estimate_ground_costs`
+(hotel + daily spending), and `weights.mode: value`.
 
 ## When to go: the weather filter
 
@@ -100,7 +121,7 @@ Extra alerts:
 The same trip is never announced twice, and the same route and month at most
 once a week, unless the price drops another 5%.
 
-## Whole-trip cost: is it worth the money?
+## Optional: whole-trip cost (family mode)
 
 A cheap flight to an expensive city is not a cheap holiday. Every trip gets an
 estimate of what the stay costs: hotel per night and spending per person per
@@ -122,7 +143,7 @@ These are rough mid-range figures: change them to match how your family
 travels. The top list shows at most 3 trips per city, so one cheap city
 cannot crowd out the rest.
 
-## School holidays only
+## Optional: school holidays only
 
 If the children are at school, you can only go in the school holidays. Then
 there is no point scanning (or ranking down) other dates. In `config.yaml`:

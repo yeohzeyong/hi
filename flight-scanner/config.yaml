@@ -1,8 +1,12 @@
-# Family flight scanner settings. Every price is in MYR.
+# Flight scanner settings. Every price is in MYR.
+#
+# Prices are per person: one adult, return, direct, ticket only (no bags,
+# no hotel). For a family total instead, set adults/children below and turn on
+# the budget-airline extras and estimate_ground_costs.
 
 party:
-  adults: 2
-  children: 2          # aged 2-11 (paid seat)
+  adults: 1
+  children: 0          # aged 2-11 (paid seat)
   infants: 0           # under 2, on lap
   # What a child pays compared with an adult fare
   child_fare_budget: 1.0          # budget airlines charge kids the full fare
@@ -16,8 +20,8 @@ origins:
   SIN:
     name: Singapore
     # Getting from KL to Changi and back (coach about RM60-90 each way, plus
-    # one hotel night if the flight leaves early). Set to 0 if you live in SG/JB.
-    extra_cost_per_person: 150
+    # one hotel night if the flight leaves early). 0 = compare ticket prices only.
+    extra_cost_per_person: 0
 
 # Destinations: city code (for the fare cache) and the airports Google
 # Flights is asked about (one request each, so keep the list short)
@@ -90,28 +94,36 @@ google_insights:
 
 search:
   months_ahead: 12          # scan this many months from today
-  nights_min: 6
-  nights_max: 11
+  nights_min: 8             # used only if the `trip` block below is removed
+  nights_max: 13
   max_transfers: 0          # 0 = direct flights only (your choice). 1 = allow one stop
   # A month is scanned for a city only when its weather (no festival bonus)
   # scores at least this much and it is neither too cold, too hot nor rainy.
   min_weather_score: 70
 
 # How the final value score is built (should add up to 1.0)
+# Ranking. mode: price = cheapest first; trips within prefer_within RM of
+# each other are ordered by: both weekends, public holiday inside, weather.
+# (mode: value would mix price, comfort and convenience by the weights below.)
 weights:
-  price: 0.45        # cheaper family total = better
-  comfort: 0.40      # weather + seasonal highlights - crowd penalties
-  convenience: 0.15  # direct flights, short travel time
+  mode: price
+  prefer_within: 50
+  min_comfort: 80          # weather (after crowds) below this sinks to the bottom
+  price: 0.45
+  comfort: 0.40
+  convenience: 0.15
 
 # Budget airlines sell fares without bags, meals or seats, so the scanner adds
 # these per person (adult and child), return trip, before comparing them with
 # full-service fares. Edit these to match what you would really buy.
-budget_extras_per_person:
-  meals: 80            # one meal each way on a 6-7 h flight
-  seats: 100           # so the family sits together
-# Checked bags are shared: a family of 4 rarely needs 4 cases.
-budget_checked_bags: 2          # for the whole family
-budget_checked_bag_price: 300   # one 20 kg bag, return, booked in advance
+# Budget-airline extras added to the price (bags, meals, seats). Off: prices
+# are the ticket alone, as airlines and Google show them. To include them:
+#   budget_extras_per_person: {meals: 80, seats: 100}
+#   budget_checked_bags: 1            # bags for the whole party
+#   budget_checked_bag_price: 300     # one 20 kg bag, return
+budget_extras_per_person: {}
+budget_checked_bags: 0
+budget_checked_bag_price: 300
 
 # IATA codes and names treated as budget airlines
 budget_airlines: [AK, D7, FD, Z2, TR, 7C, TW, LJ, BX, RS, MM, GK, ZG, IJ, 5J, VJ, ZE, YP, IT]
@@ -135,6 +147,33 @@ ground_costs:
   KHH: {hotel_per_night: 280, daily_per_person: 110}
 ground_cost_people_per_room: 4
 ground_cost_child_share: 0.6
+
+# Your leave. A trip must cover at least `weekdays` weekdays and take at most
+# `max_leave_days` of leave; public holidays on weekdays need no leave. With 7
+# and 7: Sat -> Tue 11 days later uses both weekends; a holiday inside saves a
+# day of leave or adds one to the trip.
+trip:
+  weekdays: 7
+  max_leave_days: 7
+
+# Public holidays where you work (Kuala Lumpur), weekdays only matter.
+# Islamic and Hindu festival dates follow the moon and can move by a day:
+# check Nuzul Al-Quran, Hari Raya, Hari Raya Haji and Deepavali nearer the time.
+public_holidays:
+  - {date: 2026-12-25, name: Christmas}
+  - {date: 2027-01-01, name: New Year}
+  - {date: 2027-01-22, name: Thaipusam}
+  - {date: 2027-02-01, name: Federal Territory Day}
+  - {date: 2027-02-08, name: Chinese New Year (replacement)}
+  - {date: 2027-02-24, name: Nuzul Al-Quran}
+  - {date: 2027-03-10, name: Hari Raya Aidilfitri}
+  - {date: 2027-03-11, name: Hari Raya Aidilfitri}
+  - {date: 2027-05-17, name: Hari Raya Haji}
+  - {date: 2027-05-20, name: Wesak Day}
+  - {date: 2027-06-07, name: Agong's Birthday}
+  - {date: 2027-08-31, name: Merdeka Day}
+  - {date: 2027-09-16, name: Malaysia Day}
+  - {date: 2027-10-28, name: Deepavali}
 
 # Busy periods: fares go up and places are crowded. Any trip that overlaps one
 # loses `penalty` comfort points and is flagged; one costing 15+ points
@@ -189,7 +228,8 @@ alerts:
 # direct flight in an ordinary month. Replaced automatically by your own price
 # history after a few days, or right away with `baseline --bootstrap`.
 baseline_guess:
-  per_person: {TYO: 1900, OSA: 1800, SPK: 2200, FUK: 2000, SEL: 1700, PUS: 1900, CJU: 1800, TPE: 1300, KHH: 1300}
+  # typical return ticket per person, direct, until real prices are collected
+  per_person: {TYO: 1750, OSA: 1650, SPK: 2050, FUK: 1850, SEL: 1550, PUS: 1750, CJU: 1650, TPE: 1150, KHH: 1150}
 
 # How much dearer each month usually is (school holidays, blossoms, autumn).
 # Also scales the hotel estimates.

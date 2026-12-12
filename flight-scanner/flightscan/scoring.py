@@ -33,6 +33,9 @@ class Trip:
     notes: list[str] = field(default_factory=list)   # e.g. red-eye, school holidays
     pax: int = 1
     verdict: object = None       # baseline.Verdict, set by watch.judge()
+    leave: int = 0               # days of leave the dates take (public holidays excluded)
+    weekends: int = 0            # full weekends inside the trip
+    holidays: list[str] = field(default_factory=list)   # weekday public holidays inside
 
     @property
     def per_person(self) -> float:
@@ -144,7 +147,10 @@ def is_budget(fare: Fare, cfg: dict) -> bool:
 
 def ground_costs(dest: dict, fare: Fare, cfg: dict) -> tuple[float, float]:
     """Estimated hotel for the stay and daily spending, MYR (config.yaml
-    `ground_costs`). Hotels follow the same season as flights."""
+    `ground_costs`, used when `estimate_ground_costs` is on). Hotels follow
+    the same season as flights."""
+    if not cfg.get("estimate_ground_costs", False):
+        return 0.0, 0.0
     g = cfg.get("ground_costs", {}).get(dest["code"])
     if not g:
         return 0.0, 0.0
@@ -203,7 +209,30 @@ def build_trip(fare: Fare, dest: dict, cfg: dict) -> Trip:
         notes=notes + cnotes,
     )
     trip.pax = seated + infants
+    if cfg.get("trip"):
+        from . import leave
+        info = leave.describe(fare.depart, fare.ret, cfg)
+        trip.leave, trip.weekends, trip.holidays = info["leave"], info["weekends"], info["holidays"]
     return trip
+
+
+def rank_by_price(trips: list[Trip], prefer_within: float = 50, min_comfort: int = 80) -> list[Trip]:
+    """Cheapest first among trips with good weather (comfort, after crowd
+    penalties, of at least `min_comfort`); the rest follow. Between trips
+    whose prices are within `prefer_within` (RM), prefer both weekends and a
+    public holiday inside (less leave), then better weather."""
+    if not trips:
+        return []
+    good = [t for t in trips if t.comfort >= min_comfort] or trips
+    best = min(t.family_total for t in good)
+    for t in trips:
+        t.price_score = 100 * best / t.family_total
+        t.value = round(t.price_score, 1)
+    band = max(1.0, prefer_within)
+    trips.sort(key=lambda t: (t.comfort < min_comfort, int((t.family_total - best) // band),
+                              -(t.weekends >= 2) - len(t.holidays), -t.comfort, t.family_total))
+    min(good, key=lambda t: t.family_total).tags.append("cheapest")
+    return trips
 
 
 def rank(trips: list[Trip], weights: dict) -> list[Trip]:
@@ -213,6 +242,8 @@ def rank(trips: list[Trip], weights: dict) -> list[Trip]:
     expensive city does not win on the flight alone."""
     if not trips:
         return []
+    if weights.get("mode") == "price":
+        return rank_by_price(trips, weights.get("prefer_within", 50), weights.get("min_comfort", 80))
     best_day = min(t.per_day for t in trips)
     w_price = weights.get("price", 0.45)
     w_comf = weights.get("comfort", 0.40)

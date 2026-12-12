@@ -65,7 +65,8 @@ def test_budget_airline_by_name(cfg):
     assert build_trip(f, TOKYO, cfg).budget_airline
 
 
-def test_budget_airline_pays_extras_and_full_child_fare(cfg):
+def test_budget_airline_pays_extras_and_full_child_fare(family_cfg):
+    cfg = family_cfg
     full = build_trip(_fare(airline="MH"), TOKYO, cfg)
     budget = build_trip(_fare(airline="D7"), TOKYO, cfg)
     # 2 adults + 2 children at 75%
@@ -76,7 +77,8 @@ def test_budget_airline_pays_extras_and_full_child_fare(cfg):
     assert budget.family_total > full.family_total
 
 
-def test_singapore_adds_getting_there(cfg):
+def test_singapore_adds_getting_there(family_cfg):
+    cfg = family_cfg
     kul = build_trip(_fare(), TOKYO, cfg)
     sin = build_trip(_fare(origin="SIN"), TOKYO, cfg)
     assert sin.family_total - kul.family_total == 4 * 150
@@ -89,7 +91,8 @@ def test_peak_overlap_costs_comfort(cfg):
     assert gw.comfort < calm.comfort
 
 
-def test_rank_tags_and_orders(cfg):
+def test_rank_tags_and_orders(family_cfg):
+    cfg = family_cfg
     trips = [build_trip(_fare(price_per_adult=p, depart=date(2027, m, 5), ret=date(2027, m, 12)),
                         TOKYO, cfg) for p, m in [(900, 7), (1000, 11), (2500, 11)]]
     ranked = rank(trips, cfg["weights"])
@@ -119,12 +122,16 @@ def test_travelpayouts_parsing():
                 "return_at": "2027-10-11T08:30:00+09:00", "transfers": 0,
                 "return_transfers": 0, "duration": 820, "link": "/search/KUL0310TYO11101"}]}
 
+    backs = []
+
     class Session:
         def get(self, url, params, headers, timeout):
             assert params["origin"] == "KUL" and headers["X-Access-Token"] == "t"
+            backs.append(params["return_at"])
             return Resp()
 
     fares = TravelpayoutsProvider("t", Session()).search("KUL", "TYO", "2027-10", 1)
+    assert backs == ["2027-10", "2027-11"]       # trips late in October come back in November
     assert len(fares) == 1 and fares[0].nights == 8 and fares[0].price_per_adult == 1234
     assert fares[0].link.startswith("https://www.aviasales.com/")
 
@@ -133,7 +140,7 @@ def test_demo_scan_writes_report(tmp_path):
     out = tmp_path / "r.html"
     assert main(["scan", "--demo", "--months", "2027-04", "2027-10", "--out", str(out)]) == 0
     text = out.read_text()
-    assert "DEMO DATA" in text and "Top trips by value" in text
+    assert "DEMO DATA" in text and "Cheapest trips" in text and "days leave" in text
 
 
 def test_demo_is_deterministic():
@@ -192,7 +199,8 @@ def test_price_levels_need_both_rank_and_size_of_drop():
     assert price_level(8000, b) == "pricey"
 
 
-def test_verdict_needs_cheap_and_valuable(cfg):
+def test_verdict_needs_cheap_and_valuable(family_cfg):
+    cfg = family_cfg
     rules = cfg["alerts"]
     b = from_values(NORMAL, "history")
     oct_trip = build_trip(_fare(price_per_adult=1400), TOKYO, cfg)          # RM 4,900
@@ -208,7 +216,8 @@ def test_verdict_needs_cheap_and_valuable(cfg):
     assert verdict(normal, b, rules, date(2027, 9, 1)).action == "BUY SOON"
 
 
-def test_rough_guess_alone_never_says_plain_buy(cfg):
+def test_rough_guess_alone_never_says_plain_buy(family_cfg):
+    cfg = family_cfg
     g = Baseline(7000, 7000 * 0.88, 7000 * 0.75, 7000 * 0.65, 0, "guess")
     cheap = build_trip(_fare(price_per_adult=1750), TOKYO, cfg)           # 12% under
     assert verdict(cheap, g, cfg["alerts"], date(2027, 1, 1)).action == "WAIT"
@@ -322,7 +331,8 @@ def _gf_result(price=6400, code="D7", names=("AirAsia X",), segs=1):
     return NS(type=code, price=price, airlines=list(names), flights=[seg] * segs)
 
 
-def test_google_samples_future_dates_in_month(cfg):
+def test_google_samples_future_dates_in_month(family_cfg):
+    cfg = family_cfg
     g = GoogleFlightsProvider(cfg, fetch=lambda p: ([], "u"), sleep=lambda s: None, slot=1)
     picks = g.sample_dates("KUL", "TYO", "2027-10")
     assert len(picks) == 2
@@ -334,7 +344,8 @@ def test_google_samples_future_dates_in_month(cfg):
                for m in ("2027-04", "2027-05", "2027-10", "2027-11"))     # rotates
 
 
-def test_google_fares_are_family_priced_per_airport(cfg):
+def test_google_fares_are_family_priced_per_airport(family_cfg):
+    cfg = family_cfg
     seen = []
 
     def fetch(p):

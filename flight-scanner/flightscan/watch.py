@@ -177,6 +177,24 @@ def _stops(f) -> str:
     return "direct" if not (f.transfers_out or f.transfers_back) else f"{f.transfers_out}/{f.transfers_back} stops"
 
 
+def solo(party: dict) -> bool:
+    return party.get("adults", 1) + party.get("children", 0) + party.get("infants", 0) == 1
+
+
+def price_text(t: Trip, party: dict) -> str:
+    if solo(party):
+        return f"RM {t.family_total:,.0f} per person, return"
+    return f"RM {t.family_total:,.0f} for the family"
+
+
+def leave_text(t: Trip) -> str:
+    if not t.leave and not t.weekends:
+        return ""
+    from .leave import label
+    return label({"days": (t.fare.ret - t.fare.depart).days + 1, "leave": t.leave,
+                  "weekends": t.weekends, "holidays": t.holidays})
+
+
 def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) -> str:
     t, f, v = d.trip, d.trip.fare, d.verdict
     b = v.baseline
@@ -187,9 +205,11 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
         f"{head}",
         f"✈️ {f.origin} → {t.city}, {t.country}",
         f"{f.depart:%a %d %b} – {f.ret:%a %d %b %Y} ({f.nights} nights)",
+        *([f"🗓️ {leave_text(t)}"] if leave_text(t) else []),
         f"{' / '.join(f.extra.get('airline_names') or [f.airline])}"
         f"{' (budget)' if t.budget_airline else ''}, {_stops(f)}",
-        f"💰 Family total RM {t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)",
+        (f"💰 RM {t.family_total:,.0f} per person, return, {_stops(f)}" if solo(party) else
+         f"💰 Family total RM {t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)"),
     ]
     if b:
         lines.append(f"📊 Normal RM {b.median:,.0f} · cheap under RM {cheap_under(b, rules):,.0f} · "
@@ -198,7 +218,8 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
             lines.append(f"   You save about RM {v.saving:,.0f}")
     if t.extras_part:
         lines.append(f"   includes RM {t.extras_part:,.0f} for bags, meals, seats")
-    lines.append(f"   fare alone: RM {t.fare_part / max(1, t.pax):,.0f} per person, return")
+    if t.pax > 1:
+        lines.append(f"   fare alone: RM {t.fare_part / max(1, t.pax):,.0f} per person, return")
     if t.transfer_part:
         lines.append(f"   includes RM {t.transfer_part:,.0f} to get to Singapore")
     if t.hotel_part:
@@ -214,7 +235,7 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
         lines.append(f"Fare: {f.link}")
     lines.append(("Mistake fares get cancelled or fixed fast: confirm and book quickly, "
                   "before paying for hotels." if d.error_fare else
-                  "Confirm the price for the whole family before booking."))
+                  "Confirm the price before booking."))
     return "\n".join(lines)
 
 
@@ -226,7 +247,7 @@ def format_promo(p, party: dict, gf_link: str) -> str:
         f"🔥 Promotion spotted: {p.airline}",
         f"{len(p.routes)} routes/months about {p.avg_discount:.0%} under normal: {routes}",
         f"Best: {t.fare.origin} → {t.city} {t.fare.depart:%d %b}–{t.fare.ret:%d %b %Y}, "
-        f"RM {t.family_total:,.0f} for the family",
+        + price_text(t, party),
         "Sales often last only a few days.",
         f"Check: {gf_link}",
     ])
@@ -251,9 +272,18 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
             diff = t.family_total - old[-1]
             trend = f" ({'▲' if diff > 0 else '▼'} RM {abs(diff):,.0f} vs last week)" if abs(diff) >= 50 else " (flat)"
         whole = f", trip ≈ RM {t.trip_total:,.0f}" if t.hotel_part else ""
-        lines.append(f"• {city}: flights RM {t.family_total:,.0f} from {t.fare.origin}, "
-                     f"{t.fare.depart:%d %b}–{t.fare.ret:%d %b}{trend}{whole} → {v.action if v else '?'}")
-    if trips:
+        lv = f", {t.leave} days leave" if t.leave else ""
+        what = (f"RM {t.family_total:,.0f} pp" if solo(cfg["party"]) else
+                f"flights RM {t.family_total:,.0f}")
+        lines.append(f"• {city}: {what} from {t.fare.origin}, "
+                     f"{t.fare.depart:%a %d %b}–{t.fare.ret:%a %d %b}{lv}{trend}{whole} → {v.action if v else '?'}")
+    if trips and cfg.get("weights", {}).get("mode") == "price":
+        top = trips[0]
+        lines.append(f"⭐ Top pick: {top.fare.origin} → {top.city} {top.fare.depart:%a %d %b}–"
+                     f"{top.fare.ret:%a %d %b}, {price_text(top, cfg['party'])}"
+                     + (f" ({leave_text(top)})" if leave_text(top) else "")
+                     + ". Tip: open it in Google Flights and switch on 'Track prices'.")
+    elif trips:
         top = trips[0]   # best value overall
         lines.append(f"⭐ Best value: {top.fare.origin} → {top.city} {top.fare.depart:%d %b}–"
                      f"{top.fare.ret:%d %b} (≈ RM {top.per_day:,.0f} per holiday day, all-in). "
