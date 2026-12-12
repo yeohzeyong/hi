@@ -28,6 +28,7 @@ from pathlib import Path
 from .baseline import (Verdict, baseline_for, cheap_under, detect_promos, month_name, promo_under,
                        sale_seasons, verdict)
 from . import insights
+from . import currency as cur
 from .scoring import Trip, travel_windows
 
 KEEP_SAMPLES = 720  # per route-month: about 2 months of scans every 2 hours
@@ -38,6 +39,8 @@ class Deal:
     trip: Trip
     verdict: Verdict
     error_fare: bool = False
+    steal: bool = False          # under the fixed steal price for that country
+    also: list = field(default_factory=list)   # other cheap months for the same city
 
 
 def trip_key(t: Trip) -> str:
@@ -50,11 +53,22 @@ def load_history(path: Path) -> dict:
     for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health", "insights",
               "checked", "best_dates"):
         hist.setdefault(k, {})
+    # Prices saved in another currency (the scanner used ringgit before
+    # Singapore dollars) would wreck the baseline: start the prices afresh.
+    # Which routes have flights, the deal feeds and health are kept.
+    was = hist.get("currency", "MYR" if hist["routes"] or hist["best_dates"] else cur.CODE)
+    if was != cur.CODE:
+        print(f"  price history was in {was}; starting it afresh in {cur.CODE}")
+        for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "insights",
+                  "best_dates"):
+            hist[k] = {}
+    hist["currency"] = cur.CODE
     return hist
 
 
 def save_history(path: Path, hist: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    hist.setdefault("currency", cur.CODE)
     path.write_text(json.dumps(hist, indent=1, sort_keys=True), encoding="utf-8")
 
 
@@ -104,6 +118,7 @@ def find_deals(trips: list[Trip], hist: dict, cfg: dict) -> list[Deal]:
     min_comfort = rules.get("min_comfort", 75)
 
     patient = rules.get("only_best", False)
+    steals = rules.get("steal_price_per_person") or {}
     snap = snapshot_medians(trips, rules.get("snapshot_min_fares", 8))
     deals: dict[str, Deal] = {}
     for t in sorted(trips, key=lambda t: t.family_total):
@@ -117,11 +132,16 @@ def find_deals(trips: list[Trip], hist: dict, cfg: dict) -> list[Deal]:
         error = bool((trusted and t.family_total <= b.median * (1 - error_cut))
                      or (t.route_key in snap and t.family_total <= snap[t.route_key] * (1 - error_cut)))
         over_budget = bool(budget and t.family_total > budget)
+        # A fixed "steal" price per country: worth a message from the very
+        # first scan, before any history exists (idea from salamon30/flight-deal-alert)
+        cap = steals.get(t.country)
+        steal = bool(cap and t.family_total / max(1, t.pax) <= cap
+                     and t.peak_penalty <= rules.get("max_peak_penalty_buy", 14))
         if patient:
             # waiting for the best: promotion-level prices (vs real history) and mistake fares only
-            wanted = error or (v.action == "BUY NOW" and trusted and not over_budget)
+            wanted = error or steal or (v.action == "BUY NOW" and trusted and not over_budget)
         else:
-            wanted = error or (v.buy and not over_budget)
+            wanted = error or steal or (v.buy and not over_budget)
         if not wanted:
             continue
         last = hist["alerted"].get(trip_key(t))
@@ -131,11 +151,19 @@ def find_deals(trips: list[Trip], hist: dict, cfg: dict) -> list[Deal]:
         if (lr and not error and t.family_total > lr["total"] * (1 - realert)
                 and datetime.now(timezone.utc) - datetime.fromisoformat(lr["at"]) < timedelta(days=7)):
             continue  # same route and month alerted this week at a similar price
-        deals.setdefault(t.route_key, Deal(t, v, error))   # cheapest per route-month
+        deals.setdefault(t.route_key, Deal(t, v, error, steal))   # cheapest per route-month
     order = {"BUY NOW": 0, "BUY": 1, "BUY SOON": 2}
-    ranked = sorted(deals.values(), key=lambda d: (not d.error_fare,
+    ranked = sorted(deals.values(), key=lambda d: (not d.error_fare, not d.steal,
                                                    order.get(d.verdict.action, 3), -d.trip.value))
-    return ranked[: rules.get("max_alerts_per_run", 5)]
+    # One message per city: its other good months ride along in that message.
+    by_city: dict[str, Deal] = {}
+    for d in ranked:
+        first = by_city.get(d.trip.city)
+        if first is None:
+            by_city[d.trip.city] = d
+        else:
+            first.also.append(d.trip)
+    return list(by_city.values())[: rules.get("max_alerts_per_run", 5)]
 
 
 def new_promos(trips: list[Trip], hist: dict, bases: dict, cfg: dict) -> list:
@@ -163,8 +191,9 @@ def update_history(trips: list[Trip], hist: dict, deals: list[Deal], promos=()) 
         r["samples"] = r["samples"][-KEEP_SAMPLES:]
         r["all_time_low"] = min(low, r.get("all_time_low", low))
     for d in deals:
-        hist["alerted"][trip_key(d.trip)] = {"total": d.trip.family_total, "at": now}
-        hist["alerted_routes"][d.trip.route_key] = {"total": d.trip.family_total, "at": now}
+        for t in [d.trip, *d.also]:
+            hist["alerted"][trip_key(t)] = {"total": t.family_total, "at": now}
+            hist["alerted_routes"][t.route_key] = {"total": t.family_total, "at": now}
     for p in promos:
         hist["promos"][p.airline] = now
     today = date.today().isoformat()
@@ -213,8 +242,8 @@ def solo(party: dict) -> bool:
 
 def price_text(t: Trip, party: dict) -> str:
     if solo(party):
-        return f"RM {t.family_total:,.0f} per person, return"
-    return f"RM {t.family_total:,.0f} for the family"
+        return f"{cur.SYM}{t.family_total:,.0f} per person, return"
+    return f"{cur.SYM}{t.family_total:,.0f} for the family"
 
 
 def leave_text(t: Trip) -> str:
@@ -225,10 +254,20 @@ def leave_text(t: Trip) -> str:
                   "weekends": t.weekends, "holidays": t.holidays, "busy": t.busy})
 
 
+def skyscanner_link(t: Trip) -> str:
+    """A second place to check the price: Skyscanner Singapore, same dates, direct."""
+    f = t.fare
+    return (f"https://www.skyscanner.com.sg/transport/flights/{f.origin.lower()}/{f.destination.lower()}/"
+            f"{f.depart:%y%m%d}/{f.ret:%y%m%d}/?adultsv2={max(1, t.pax)}&cabinclass=economy"
+            f"&preferdirects=true")
+
+
 def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) -> str:
     t, f, v = d.trip, d.trip.fare, d.verdict
     b = v.baseline
     head = ("🚨 Possible mistake fare" if d.error_fare else
+            f"💎 Steal price: under {cur.fmt((rules or {}).get('steal_price_per_person', {}).get(t.country, 0))} "
+            f"to {t.country}" if d.steal else
             {"BUY NOW": "🔥 BUY NOW: promotion price", "BUY": "✅ BUY: cheap and worth it",
              "BUY SOON": "🟡 BUY SOON"}.get(v.action, v.action))
     lines = [
@@ -238,29 +277,33 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
         *([f"🗓️ {leave_text(t)}"] if leave_text(t) else []),
         f"{' / '.join(f.extra.get('airline_names') or [f.airline])}"
         f"{' (budget)' if t.budget_airline else ''}, {_stops(f)}",
-        (f"💰 RM {t.family_total:,.0f} per person, return, {_stops(f)}" if solo(party) else
-         f"💰 Family total RM {t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)"),
+        (f"💰 {cur.SYM}{t.family_total:,.0f} per person, return, {_stops(f)}" if solo(party) else
+         f"💰 Family total {cur.SYM}{t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)"),
     ]
     if b:
-        lines.append(f"📊 Normal RM {b.median:,.0f} · cheap under RM {cheap_under(b, rules):,.0f} · "
-                     f"promo under RM {promo_under(b, rules):,.0f} ({b.source}, {b.confidence} confidence)")
+        lines.append(f"📊 Normal {cur.SYM}{b.median:,.0f} · cheap under {cur.SYM}{cheap_under(b, rules):,.0f} · "
+                     f"promo under {cur.SYM}{promo_under(b, rules):,.0f} ({b.source}, {b.confidence} confidence)")
         if v.saving and v.saving > 0:
-            lines.append(f"   You save about RM {v.saving:,.0f}")
+            lines.append(f"   You save about {cur.SYM}{v.saving:,.0f}")
     if t.extras_part:
-        lines.append(f"   includes RM {t.extras_part:,.0f} for bags, meals, seats")
+        lines.append(f"   includes {cur.SYM}{t.extras_part:,.0f} for bags, meals, seats")
     if t.pax > 1:
-        lines.append(f"   fare alone: RM {t.fare_part / max(1, t.pax):,.0f} per person, return")
+        lines.append(f"   fare alone: {cur.SYM}{t.fare_part / max(1, t.pax):,.0f} per person, return")
     if t.transfer_part:
-        lines.append(f"   includes RM {t.transfer_part:,.0f} to get to Singapore")
+        lines.append(f"   includes {cur.SYM}{t.transfer_part:,.0f} to get to Singapore")
     if t.hotel_part:
-        lines.append(f"🏨 Whole trip ≈ RM {t.trip_total:,.0f} (≈ RM {t.per_day:,.0f}/day) with "
-                     f"hotel ~RM {t.hotel_part:,.0f} and spending ~RM {t.daily_part:,.0f} (estimates)")
+        lines.append(f"🏨 Whole trip ≈ {cur.SYM}{t.trip_total:,.0f} (≈ {cur.SYM}{t.per_day:,.0f}/day) with "
+                     f"hotel ~{cur.SYM}{t.hotel_part:,.0f} and spending ~{cur.SYM}{t.daily_part:,.0f} (estimates)")
     lines.append(f"☀️ Weather comfort {t.comfort}/100"
                  + (f" · {', '.join(t.weather_notes)}" if t.weather_notes else ""))
     for n in t.notes:
         lines.append(f"ℹ️ {n}")
     lines.append("Why: " + "; ".join(v.reasons))
+    for o in d.also[:4]:
+        lines.append(f"➕ Also {o.fare.origin} {o.fare.depart:%a %d %b}–{o.fare.ret:%a %d %b %Y}: "
+                     f"{cur.fmt(o.family_total)}" + (f" ({leave_text(o)})" if leave_text(o) else ""))
     lines.append(f"Check: {gf_link}")
+    lines.append(f"Skyscanner: {skyscanner_link(t)}")
     if f.link and f.source != "google":
         lines.append(f"Fare: {f.link}")
     lines.append(("Mistake fares get fixed within hours. Book on the airline's own site if it "
@@ -302,11 +345,12 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
         trend = ""
         if old:
             diff = t.family_total - old[-1]
-            trend = f" ({'▲' if diff > 0 else '▼'} RM {abs(diff):,.0f} vs last week)" if abs(diff) >= 50 else " (flat)"
-        whole = f", trip ≈ RM {t.trip_total:,.0f}" if t.hotel_part else ""
+            trend = (f" ({'▲' if diff > 0 else '▼'} {cur.SYM}{abs(diff):,.0f} vs last week)"
+                     if abs(diff) >= 0.03 * t.family_total else " (flat)")
+        whole = f", trip ≈ {cur.SYM}{t.trip_total:,.0f}" if t.hotel_part else ""
         lv = f", {t.leave} days leave" if t.leave else ""
-        what = (f"RM {t.family_total:,.0f} pp" if solo(cfg["party"]) else
-                f"flights RM {t.family_total:,.0f}")
+        what = (f"{cur.SYM}{t.family_total:,.0f} pp" if solo(cfg["party"]) else
+                f"flights {cur.SYM}{t.family_total:,.0f}")
         lines.append(f"• {city}: {what} from {t.fare.origin}, "
                      f"{t.fare.depart:%a %d %b}–{t.fare.ret:%a %d %b}{lv}{trend}{whole} → {v.action if v else '?'}")
     if trips and cfg.get("weights", {}).get("mode") == "price":
@@ -318,7 +362,7 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
     elif trips:
         top = trips[0]   # best value overall
         lines.append(f"⭐ Best value: {top.fare.origin} → {top.city} {top.fare.depart:%d %b}–"
-                     f"{top.fare.ret:%d %b} (≈ RM {top.per_day:,.0f} per holiday day, all-in). "
+                     f"{top.fare.ret:%d %b} (≈ {cur.SYM}{top.per_day:,.0f} per holiday day, all-in). "
                      "Tip: open it in Google Flights and switch on 'Track prices' for a second "
                      "pair of eyes.")
     for s in sale_seasons(cfg):

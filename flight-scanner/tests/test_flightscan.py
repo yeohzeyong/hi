@@ -229,6 +229,7 @@ def _scan(cfg, per_adult, month=10, day=10):
 
 
 def test_no_alerts_at_normal_prices_then_buy_on_promo(cfg):
+    cfg["alerts"]["budget_family_total"] = 9000     # this test's prices are big numbers
     h = _hist({})
     for v in NORMAL:
         trips = _scan(cfg, v / 3.5)

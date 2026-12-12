@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 from datetime import date, datetime, timedelta, timezone
 
+from . import currency as cur
+
 URL = "https://serpapi.com/search.json"
 
 
@@ -41,7 +43,7 @@ def lookup(trip, cfg: dict, key: str, session=None) -> dict | None:
         "adults": party["adults"], "children": party["children"],
         "infants_on_lap": party.get("infants", 0),
         "stops": {0: 1, 1: 2}.get(stops, 0),                   # 1 = non-stop only
-        "currency": "MYR", "hl": "en", "gl": "my", "api_key": key,
+        "currency": cur.CODE, "hl": "en", "gl": "sg", "api_key": key,
     }
     r = session.get(URL, params=params, timeout=40)
     if r.status_code in (401, 403):

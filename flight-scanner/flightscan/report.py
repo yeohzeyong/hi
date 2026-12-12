@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from .climate import MONTHS, comfort
 from .baseline import cheap_under, promo_under
+from . import currency as cur
 from .leave import busy_icon
 from .scoring import Trip, diverse, month_label, travel_windows
 
@@ -38,7 +39,7 @@ def google_flights_link(t: Trip, party: dict) -> str:
 
 
 def money(x: float) -> str:
-    return f"RM {x:,.0f}"
+    return cur.fmt(x)
 
 
 def _action(t: Trip) -> str:
@@ -323,7 +324,7 @@ def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: 
 
     tr = cfg.get("trip") or {}
     order_note = (
-        f"Order: cheapest first; trips within RM {cfg['weights'].get('prefer_within', 50)} of each other "
+        f"Order: cheapest first; trips within {cur.SYM}{cfg['weights'].get('prefer_within', 50)} of each other "
         "are ordered by both weekends, then a public holiday inside, then dates clear of Malaysian "
         "school and public holidays (🏫 / 🇲🇾, busier from KL), then weather. Leave = weekdays off "
         f"work (public holidays don't count); every trip covers at least {tr.get('weekdays', 7)} weekdays "
@@ -340,8 +341,8 @@ def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: 
                  if demo else "")
     body = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flight scanner: Japan, Korea & Taiwan</title><style>{CSS}</style></head><body><main>
-<h1>Japan, Korea & Taiwan flight scanner</h1>
+<title>Flight scanner: Japan, Korea, Taiwan & Australia</title><style>{CSS}</style></head><body><main>
+<h1>Japan, Korea, Taiwan & Australia flight scanner</h1>
 <p class="sub">From Kuala Lumpur or Singapore · {who}
 · direct flights, comfortable months only{windows_txt} · built {date.today():%d %b %Y} · fares from {provider}</p>
 {demo_html}{kpis}

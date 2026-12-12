@@ -36,6 +36,19 @@ NORMALS: dict[str, tuple[list[float], list[float]]] = {
                 [14, 14, 16, 19, 22, 25, 26, 26, 25, 22, 19, 15]),
     "kaohsiung": ([23, 24, 26, 28, 30, 31, 32, 31, 31, 30, 28, 25],
                   [15, 16, 19, 22, 25, 26, 26, 26, 25, 24, 21, 17]),
+    # Australia is in the southern hemisphere: spring is Sep-Nov, autumn Mar-May
+    "sydney":    ([26, 26, 25, 23, 20, 18, 17, 18, 20, 22, 24, 25],
+                  [19, 19, 18, 15, 12, 9, 8, 9, 11, 14, 16, 18]),
+    "melbourne": ([26, 26, 24, 20, 17, 14, 13, 15, 17, 20, 22, 24],
+                  [14, 15, 13, 11, 9, 7, 6, 7, 8, 9, 11, 13]),
+    "brisbane":  ([30, 29, 28, 27, 24, 22, 22, 23, 26, 27, 28, 29],
+                  [22, 21, 20, 17, 14, 11, 10, 11, 14, 16, 19, 21]),
+    "perth":     ([31, 32, 30, 26, 22, 19, 18, 19, 20, 23, 26, 29],
+                  [18, 18, 17, 14, 11, 9, 8, 8, 9, 11, 14, 16]),
+    "goldcoast": ([29, 29, 28, 26, 24, 22, 21, 22, 24, 25, 27, 28],
+                  [21, 21, 20, 17, 14, 12, 11, 11, 14, 16, 18, 20]),
+    "adelaide":  ([29, 29, 27, 23, 19, 16, 15, 16, 19, 22, 25, 27],
+                  [17, 17, 15, 12, 10, 8, 7, 8, 9, 11, 14, 15]),
 }
 
 # Rainy season / typhoon penalties: city -> {month number: (points, reason)}
@@ -57,6 +70,14 @@ WET: dict[str, dict[int, tuple[int, str]]] = {
                 7: (10, "typhoon season"), 8: (15, "typhoon season"), 9: (10, "typhoon season")},
     "kaohsiung": {5: (15, "plum rain (meiyu)"), 6: (25, "plum rain and storms"),
                   7: (15, "typhoon season"), 8: (20, "typhoon season"), 9: (10, "typhoon season")},
+    "sydney":    {2: (5, "humid, wettest stretch"), 6: (5, "wettest month")},
+    "melbourne": {6: (5, "grey, changeable"), 7: (5, "grey, changeable")},
+    "brisbane":  {1: (10, "humid, summer storms"), 2: (15, "wettest month, storms"),
+                  3: (10, "humid, storms"), 12: (10, "summer storms")},
+    "perth":     {6: (15, "wet winter"), 7: (15, "wet winter"), 8: (10, "winter rain")},
+    "goldcoast": {1: (10, "humid, summer storms"), 2: (15, "wettest month, storms"),
+                  3: (15, "wet, humid"), 12: (5, "summer storms")},
+    "adelaide":  {6: (10, "winter rain"), 7: (10, "winter rain")},
 }
 
 # Things that make a month special. Only counted when the weather itself is
@@ -81,6 +102,12 @@ HIGHLIGHTS: dict[str, dict[int, tuple[int, str]]] = {
                 11: (6, "autumn hiking, Beitou hot springs"), 12: (8, "hot springs, Christmas markets")},
     "kaohsiung": {1: (6, "dry sunny winter"), 2: (8, "Lantern Festival"),
                   12: (6, "dry sunny winter")},
+    "sydney":    {10: (4, "spring"), 11: (8, "jacaranda blossom")},
+    "melbourne": {3: (6, "autumn festivals"), 4: (6, "autumn colours, Yarra Valley")},
+    "brisbane":  {9: (6, "Brisbane Festival"), 10: (4, "jacaranda blossom")},
+    "perth":     {9: (8, "wildflower season"), 10: (6, "wildflowers, beaches warming up")},
+    "goldcoast": {6: (4, "whale watching"), 9: (6, "whale watching, dry and sunny")},
+    "adelaide":  {3: (6, "festival season (Fringe, WOMADelaide)"), 4: (6, "Barossa wine harvest")},
 }
 
 # Comfort band for daytime highs, deg C (tunable from config.yaml)
