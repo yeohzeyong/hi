@@ -137,7 +137,8 @@ merely cheap (BUY, BUY SOON). It messages only on:
      fare among RM 1,000 ones stands out at once);
    * **deal-site posts**: Secret Flying and Fly4free post mistake fares and
      flash sales within minutes. Posts from Kuala Lumpur or Singapore to your
-     cities or countries, from the last 3 days, are forwarded once each.
+     cities or countries, from the last 3 days, return tickets only, are
+     forwarded once each.
      These are not checked for weather or leave, so check the dates.
 3. **Promotions**: one airline far below normal on several routes at once.
 

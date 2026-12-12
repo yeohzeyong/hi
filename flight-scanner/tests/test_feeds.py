@@ -30,12 +30,14 @@ def test_matches_my_routes_only():
            "Non-stop from Singapore to Taipei, Taiwan for only $180 USD roundtrip",
            "ERROR FARE: Singapore to Seoul, South Korea for only $99 roundtrip",
            "KUL - OSA from $150 roundtrip",
-           "Singapore to Japan (Tokyo, Osaka) for $250"]
+           "Singapore to Japan (Tokyo, Osaka) for $250",
+           "Singapore to Osaka, Japan for only $90 one-way (or $170 roundtrip)"]
     no = ["Tokyo, Japan to Singapore for only $199 USD roundtrip",       # wrong way round
           "Penang, Malaysia to Tokyo, Japan for $199",                     # not my origin
           "Singapore to Bali, Indonesia for only $90 roundtrip",          # not my destination
           "Singapore Airlines: Seoul to Bali for $300",                    # airline name, not origin
-          "Cheap flights to Japan"]
+          "Cheap flights to Japan",
+          "Singapore to Tokyo, Japan for only $99 one-way"]                # not a return ticket
     for t in yes:
         assert feeds.matches(post(t), CFG), t
     for t in no:

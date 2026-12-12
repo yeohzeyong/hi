@@ -133,6 +133,8 @@ def matches(post: Post, cfg: dict) -> bool:
     must come before " to " and the destination after it, so "Tokyo to
     Singapore" (the wrong way round) does not count."""
     origins, dests = _words(cfg)
+    if re.search(r"one[- ]way", post.title, re.I) and not re.search(r"round[- ]?trip|return", post.title, re.I):
+        return False                                # you want a return ticket
     title = re.sub(r"Singapore Airlines|Malaysia Airlines", "", post.title, flags=re.I)
     parts = re.split(r"\s+(?:to|–|-|→)\s+", title, maxsplit=1)
     if len(parts) != 2:
