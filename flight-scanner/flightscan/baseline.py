@@ -151,11 +151,11 @@ def price_level(total: float, b: Baseline, rules: dict | None = None) -> str:
 
 
 def is_valuable(trip, rules: dict) -> tuple[bool, list[str]]:
-    """Worth the money: comfortable weather, not a busy period, easy flights."""
+    """Worth the money: comfortable weather, no big busy period, easy flights."""
     why_not = []
     if trip.comfort < rules.get("min_comfort_buy", 80):
         why_not.append(f"weather comfort only {trip.comfort}/100")
-    if trip.peaks:
+    if trip.peaks and getattr(trip, "peak_penalty", 99) > rules.get("max_peak_penalty_buy", 14):
         why_not.append("busy period: " + ", ".join(trip.peaks))
     if max(trip.fare.transfers_out, trip.fare.transfers_back) > rules.get("max_stops_buy", 1):
         why_not.append("too many stops")
@@ -164,28 +164,45 @@ def is_valuable(trip, rules: dict) -> tuple[bool, list[str]]:
     return not why_not, why_not
 
 
-def verdict(trip, b: Baseline | None, rules: dict, today: date | None = None) -> Verdict:
+def verdict(trip, b: Baseline | None, rules: dict, today: date | None = None,
+            google: str | None = None, insight: dict | None = None) -> Verdict:
+    """google: Google Flights' own view of this price ('low' / 'typical' /
+    'high', see insights.compare). It can upgrade a price that our young
+    baseline cannot judge yet, and it vetoes a plain BUY when Google calls
+    prices high."""
     today = today or date.today()
     valuable, why_not = is_valuable(trip, rules)
-    if b is None:
+    days = (trip.fare.depart - today).days
+    g_note = None
+    if google and insight and insight.get("typical_low"):
+        g_note = (f"Google: {google} price (typical RM {insight['typical_low']:,.0f}"
+                  f"–{insight['typical_high']:,.0f} for these flights)")
+    elif google:
+        g_note = f"Google: prices are {google} now"
+
+    if b is None and not google:
         return Verdict("WAIT", "unknown", valuable, ["no baseline yet"], None, None)
     total = trip.family_total
-    level = price_level(total, b, rules)
-    saving = b.median - total
-    days = (trip.fare.depart - today).days
+    level = price_level(total, b, rules) if b else "unknown"
+    saving = (b.median - total) if b else None
     reasons = []
-    if saving > 0:
+    if b and saving > 0:
         reasons.append(f"{saving / b.median:.0%} under the normal RM {b.median:,.0f}")
-    else:
+    elif b:
         reasons.append(f"normal price is RM {b.median:,.0f}")
-    if b.source == "guess":
+    if b and b.source == "guess":
         reasons.append("baseline is still a rough guess")
+    if g_note:
+        reasons.append(g_note)
+    trusted = b is not None and b.source != "guess"
 
     if not valuable:
         return Verdict("SKIP", level, False, reasons + why_not, b, saving)
-    if level == "promo":
+    if level == "promo" and google != "high":
         return Verdict("BUY NOW", level, True, reasons + ["promotion-level price"], b, saving)
-    if level == "cheap" and b.source != "guess":
+    if google == "high":
+        return Verdict("WAIT", level, True, reasons + ["wait: Google says prices are high"], b, saving)
+    if (level == "cheap" and trusted) or (google == "low" and level in ("cheap", "fair", "unknown")):
         return Verdict("BUY", level, True, reasons, b, saving)
     if level in ("cheap", "fair") and 0 <= days <= rules.get("buy_soon_days", 60):
         return Verdict("BUY SOON", level, True,

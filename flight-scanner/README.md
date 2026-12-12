@@ -1,19 +1,46 @@
-# Family flight scanner: Japan & Korea from KL or Singapore
+# Flight scanner: Japan, Korea & Taiwan from KL or Singapore
 
-A personal flight-deal watcher for a family trip. It:
-
-1. looks only at months when the weather is **comfortable, neither too cold
-   nor too hot**;
-2. looks only at **direct flights** from Kuala Lumpur (KUL) or Singapore (SIN);
-3. works out what the **whole family really pays**: fares, budget-airline bags,
-   meals and seats, and getting to Singapore;
-4. builds a **price baseline** for every route and month: normal, cheap and
-   promotion level;
-5. messages you on Telegram **only when a trip is cheap AND worth it**, when an
-   **airline promotion** starts, or when a possible **mistake fare** appears.
+A personal flight-deal watcher. It looks for the **cheapest return ticket
+per person, direct**, from Kuala Lumpur (KUL) or Singapore (SIN), on dates
+that fit your leave, in months with good weather, and messages you on
+Telegram when one is cheap.
 
 Destinations: Tokyo (NRT/HND), Osaka (KIX), Sapporo (CTS), Fukuoka, Seoul (ICN),
-Busan and Jeju.
+Busan, Jeju, **Taipei (TPE) and Kaohsiung (KHH)**.
+
+## The rules, in one place
+
+| Rule | Setting in `config.yaml` |
+|---|---|
+| Price = one adult, return, direct, ticket only (no bags, no hotel) | `party`, `search.max_transfers: 0` |
+| Good weather only: months that are too cold, too hot or rainy are never searched | `search.min_weather_score` |
+| Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays (Singapore) need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
+| Cheapest first. Trips within RM 50 of each other: both weekends first, then a public holiday inside, then better weather | `weights.mode: price`, `weights.prefer_within` |
+| Patient: alert only on promotion-level prices and mistake fares, never on merely cheap ones | `alerts.only_best` |
+| Deal sites (Secret Flying, Fly4free) are read every run for mistake fares from KUL/SIN | `deal_feeds` |
+
+With 7 weekdays and 7 days of leave, typical trips are:
+* **Sat → Tue 11 days later**, or **Thu → Sun**: both weekends, 7 days of leave;
+* **Mon → Tue next week**: 9 days, one weekend, 7 days of leave (often cheaper:
+  midweek flights);
+* any of these with a **public holiday inside**: one day less leave, or one day longer.
+
+Example message:
+
+```
+🔥 BUY NOW: promotion price
+✈️ KUL → Taipei, Taiwan
+Sat 20 Mar – Tue 30 Mar 2027 (10 nights)
+🗓️ 11 days, 6 days of leave, both weekends, 🎉 Good Friday
+AirAsia X (budget), direct
+💰 RM 630 per person, return, direct
+📊 Normal RM 1,090 · cheap under RM 960 · promo under RM 820
+[ ✈️ Check & track on Google Flights ]
+```
+
+Want a whole-family total instead? Set `party` to your family and turn on
+`budget_extras_per_person`, `budget_checked_bags` and `estimate_ground_costs`
+(hotel + daily spending), and `weights.mode: value`.
 
 ## When to go: the weather filter
 
@@ -29,11 +56,16 @@ as deals.
 | Sapporo | snow | snow | cold | cold | ✅ | ✅ | ✅ | warm | ✅ | ✅ cool | cold | snow |
 | Seoul | freezing | freezing | cold | ✅ | ✅ | hot | monsoon | hot | borderline | ✅ | chilly | freezing |
 | Busan / Jeju | cold | cold | chilly | ✅ | ✅ | humid | hot | hot | warm | ✅ | ✅ | cold |
+| Taipei | ✅ drizzly | ✅ | ✅ | warm | plum rain | plum rain, hot | hot, typhoons | hot, typhoons | hot | warm | ✅ | ✅ |
+| Kaohsiung | ✅ dry, sunny | ✅ | warm | hot | hot | rainy | hot | typhoons | hot | hot | hot | ✅ |
 
 * **Mid-April to May** and **October to mid-November** are good for every city.
   Late October to mid-November is the best overall: cool, autumn leaves, no
   typhoons.
 * **June to September:** only Sapporo is comfortable.
+* **Taiwan fills the gap: November to March**, when Japan and Korea are cold.
+  The December school break and Chinese New Year fit here. Taiwan is also
+  much cheaper on the ground (hotels, food, transport) than Tokyo or Seoul.
 * Trips that overlap busy periods (Golden Week, Chuseok, Chinese New Year, Hari
   Raya, MY/SG school holidays) are marked **SKIP**: crowded and dear.
 
@@ -90,7 +122,130 @@ Extra alerts:
 The same trip is never announced twice, and the same route and month at most
 once a week, unless the price drops another 5%.
 
+### Waiting for the best deal (`alerts.only_best: true`, the default)
+
+You said you are happy to wait, so the scanner stays quiet on fares that are
+merely cheap (BUY, BUY SOON). It messages only on:
+
+1. **Promotion-level prices** (BUY NOW), and only once that route and month
+   has at least `alerts.min_samples` (8) real scans behind it, about 16 hours.
+   The starting guess is never trusted enough to shout "promotion".
+2. **Mistake fares**, two ways:
+   * 40%+ under the route-month's normal price; or, **from the very first
+     scan**, 40%+ under the median of the other dates in that month seen in
+     the same scan (the fare cache returns a whole month, so a lone RM 400
+     fare among RM 1,000 ones stands out at once);
+   * **deal-site posts**: Secret Flying and Fly4free post mistake fares and
+     flash sales within minutes. Posts from Kuala Lumpur or Singapore to your
+     cities or countries, from the last 3 days, return tickets only, are
+     forwarded once each.
+     These are not checked for weather or leave, so check the dates.
+3. **Promotions**: one airline far below normal on several routes at once.
+
+Mistake fares usually last hours, which is why the scan runs every 2 hours.
+When one comes: book on the airline's own site if the price is the same there,
+pay by credit card, and book nothing non-refundable (hotels, tours) until the
+ticket is issued and a few days have passed. Airlines sometimes cancel them.
+
+Set `only_best: false` to also get BUY and BUY SOON alerts.
+
+## Optional: whole-trip cost (family mode)
+
+A cheap flight to an expensive city is not a cheap holiday. Every trip gets an
+estimate of what the stay costs: hotel per night and spending per person per
+day, from `ground_costs` in `config.yaml`. Children count as 60%, one room
+takes 4 people, and hotels follow the same seasons as flights.
+
+| City | Hotel/night | Spending/person/day (MYR) |
+|---|---|---|
+| Tokyo | 650 | 220 |
+| Osaka | 520 | 200 |
+| Seoul | 450 | 170 |
+| Taipei | 380 | 130 |
+| Kaohsiung | 280 | 110 |
+
+The value score ranks trips by **whole-trip cost per holiday day**, plus
+weather and how easy the flights are. Red-eye departures (00:00–05:59) lose
+points, because they are hard on small children and waste the first day.
+These are rough mid-range figures: change them to match how your family
+travels. The top list shows at most 3 trips per city, so one cheap city
+cannot crowd out the rest.
+
+## Optional: school holidays only
+
+If the children are at school, you can only go in the school holidays. Then
+there is no point scanning (or ranking down) other dates. In `config.yaml`:
+
+```yaml
+travel:
+  only_school_holidays: MY-B   # none, MY-B (Malaysia group B: KL, Selangor...) or SG
+  extra_windows:               # your own dates, e.g. leave you have booked
+    - {start: 2027-10-01, end: 2027-10-10, name: "annual leave"}
+```
+
+With this set:
+* only months and dates inside the holidays are searched, and every trip
+  starts and ends inside one;
+* school-holiday crowds no longer count against a trip. Every option is in
+  the holidays, and the baseline compares holiday prices with holiday
+  prices. Other busy periods (Golden Week, Chinese New Year...) still do.
+
+2027 dates in the config: Malaysia group B 6–14 Mar, 22 May–6 Jun and 4–31
+Dec; Singapore 13–21 Mar, 29 May–27 Jun, 4–12 Sep and from 20 Nov. Check
+them against the official calendar each year.
+
+## Google's own price verdict (optional)
+
+Google Flights knows years of prices for every route. For a search, it says
+whether prices are **low, typical or high**, and what the typical range is.
+[SerpApi](https://serpapi.com/google-flights-price-insights) returns that
+verdict for a program. Free plan: 100 searches a month.
+
+Add a `SERPAPI_KEY` secret and the alert job looks up the best-value
+route-months, at most 3 a day, and reuses each answer for 7 days. Then:
+* the verdict shows "Google: low price (typical RM x–y)";
+* **Google says low** → BUY, even before your own baseline has history;
+* **Google says high** → a plain BUY becomes WAIT (a promotion-level drop
+  still alerts).
+
+The report's baseline table has a "Google says" column.
+
+## Use it with these (free) tools
+
+No single tool covers everything. This scanner's job is **discovery**:
+which city, which month, which dates, and is this a real deal. Pair it with:
+
+* **Google Flights "Track prices"**: when the scanner finds the trip, open
+  it with the alert's button and switch tracking on. Google emails you
+  when that exact flight changes price. It can also track "any dates" for a
+  route ([how](https://support.google.com/travel/answer/6235879)).
+* **Airline newsletters and apps**: AirAsia, Scoot, Batik, MAS, SIA, Starlux,
+  EVA, China Airlines. Members-first sales are often only in the app.
+* **MATTA Fair** (March and September in KL): airlines and agents sell
+  discounted fares and packages.
+
+The scanner already watches 11.11 / 12.12-style sale seasons and spots
+promotions by itself (one airline cheap on many routes at once).
+
 ## Where prices come from
+
+> **Tested on GitHub on 12 Dec 2026: Google Flights blocks GitHub's servers.**
+> It shows a bot check ("Verifying...") or a page with no flights, even for
+> the simplest search. So on GitHub you need the free **Travelpayouts token**
+> (an official API that works from anywhere). Scraping Google Flights works
+> from a home connection: run the scanner on your own computer to use it.
+> When Google is blocked the scanner stops after 3 searches and messages you
+> once. Check any time with **Actions → Flight scanner → Run workflow →
+> probe**.
+
+| Where it runs | Best setup |
+|---|---|
+| GitHub Actions (automatic, PC off) | `TRAVELPAYOUTS_TOKEN` (whole-month fares in one request) + optional `SERPAPI_KEY` (Google's verdict and live check of the top picks) |
+| Your own computer (`watch --every 360`) | Google Flights works; with the token as well, you get the full funnel |
+
+Skyscanner was considered: its API and MCP server are only for approved
+business partners (application to its partnerships team), so they are not
+an option for a personal scanner.
 
 | Source | What | Key needed |
 |---|---|---|
@@ -98,12 +253,33 @@ once a week, unless the price drops another 5%.
 | **Travelpayouts** (Aviasales data API) | Cached prices other travellers found recently; one request covers a whole month | free token |
 | **Demo** | made-up prices that move between runs, with occasional fake sales | none |
 
-`source: auto` (the default):
-* **Without a token**, Google Flights tries 2 date pairs per city, origin and
-  month on each run, and different dates each run. Every 6 hours that adds
-  up to good coverage of the month within a week or two.
-* **With a token**, the fare cache first finds the cheap dates for every month,
-  then Google Flights re-prices the best 15 live for your family.
+### How each run spends its searches
+
+A Google Flights search prices **one** date pair and takes seconds, and too
+many in a row get the runner blocked. There are about 180 date pairs per city
+and month, and 72 comfortable city-months. Checking everything every run
+is impossible, so each run spends a fixed budget wisely
+(`google.max_requests_per_run`, default 60, with an 18-minute time limit):
+
+1. **Re-check the best dates found so far** (about 40%), best deal first.
+   A price drop on a date that is already cheap is the alert worth having.
+   Checking those dates every 2 hours catches it within hours instead of
+   leaving it to luck.
+2. **Explore new dates** with the rest: the city-months checked least
+   recently go first, and nearer months before months that are 9+ months away.
+   Every city-month gets checked within a day.
+3. **Skip dead routes.** A route that keeps coming back with no direct flights
+   is tried only once a week.
+
+When Google stops answering, the run pauses once (30 s) and then gives up
+until the next run, instead of waiting minutes. It always finishes well
+inside GitHub's 30-minute limit and saves what it found.
+
+**Best results: add the free `TRAVELPAYOUTS_TOKEN`.** One fare-cache request
+covers a **whole month of dates** in under a second, so every run sees every
+city-month. Google then re-prices only the 15 most promising dates live for
+your family. This funnel (cheap and wide first, then exact) is the most
+efficient setup.
 
 ## Quick start
 
@@ -114,7 +290,7 @@ python -m flightscan seasons                 # weather guide
 python -m flightscan scan                    # live prices, ranked, with verdicts
 python -m flightscan baseline                # normal / cheap / promo per route-month
 python -m flightscan watch                   # scan + update baseline + alerts
-python -m flightscan watch --every 360       # keep doing it every 6 hours on your PC
+python -m flightscan watch --every 120       # keep doing it every 2 hours on your PC
 ```
 
 To try everything offline with made-up prices, add `--demo`. Useful options:
@@ -123,12 +299,13 @@ To try everything offline with made-up prices, add `--demo`. Useful options:
 
 Every scan writes `output/report.html`, which contains:
 * the weather heatmap;
-* the top trips, with a verdict and the reason for each;
+* the top trips, with a verdict and the reason for each, the flights total,
+  and the whole-trip cost per day;
 * the **price baseline** table, with a gauge showing where today's price sits
   and a trend line;
 * the cheapest family total per city per month.
 
-## Run it automatically on GitHub (every 6 hours)
+## Run it automatically on GitHub (every 2 hours)
 
 `.github/workflows/flight-scanner.yml` already does this. Your computer can stay off.
 
@@ -140,6 +317,8 @@ Every scan writes `output/report.html`, which contains:
    * Optional: `TRAVELPAYOUTS_TOKEN` (free from travelpayouts.com → Tools → API).
      It checks more dates per run and lets you run
      `python -m flightscan baseline --bootstrap` to get a baseline on day one.
+   * Optional: `SERPAPI_KEY` (free plan at serpapi.com) for Google's
+     low / typical / high verdict.
 2. Merge to the default branch. GitHub only runs schedules from there.
 3. **Actions → Flight scanner → Run workflow** runs a scan straight away. Tick
    "digest" to get the weekly summary too.
@@ -147,19 +326,37 @@ Every scan writes `output/report.html`, which contains:
 The workflow saves the price history back to the repo after each run. That
 saved history *is* the baseline, so it gets better every day.
 
+What arrives on Telegram:
+* **BUY NOW alerts**, with the price per person, the leave it needs, the
+  reason, and a **"Check & track on Google Flights"** button;
+* **promotion** and **mistake-fare** alerts, and mistake fares or sales
+  posted by deal sites;
+* the **weekly digest** on Sunday morning: best trip per city, the best
+  value overall, sale seasons coming up, with the full HTML report attached;
+* a health message if the price source breaks, and another when it is fixed.
+
 ## Tuning: `config.yaml`
 
 | Setting | What it does |
 |---|---|
 | `party` | adults, children, infants |
+| `travel.only_school_holidays`, `travel.extra_windows` | travel only in school holidays or on your own dates |
+| `ground_costs`, `ground_cost_child_share` | hotel and daily spending estimates per city |
+| `google_insights.max_per_day`, `refresh_days` | how many Google price checks to use (SerpApi quota) |
+| `alerts.max_peak_penalty_buy` | how busy a period can be and still allow BUY (default 14: long weekends OK, Golden Week not) |
 | `origins.SIN.extra_cost_per_person` | cost of getting from KL to Changi; set 0 if you live in SG/JB |
 | `search.max_transfers` | 0 = direct only (default) |
-| `search.nights_min / nights_max` | trip length (default 6-11 nights) |
+| `trip.weekdays`, `trip.max_leave_days` | dates must cover 7+ weekdays and need at most 7 days of leave |
+| `search.nights_min / nights_max` | trip length when `trip` is removed (8-13 nights) |
 | `alerts.cheap_min_under`, `promo_min_under`, `promo_pct_min_under` | how cheap counts as cheap or as a promotion |
 | `alerts.min_comfort_buy` | how good the weather must be before a BUY |
-| `alerts.budget_family_total` | never alert above this (except mistake fares) |
+| `alerts.budget_family_total` | never alert above this (RM per person; except mistake fares) |
+| `alerts.only_best` | true: only promotion-level prices and mistake fares (default) |
+| `alerts.error_fare`, `snapshot_min_fares` | how far under normal counts as a mistake fare (40%) |
+| `deal_feeds` | the deal sites read every run, and how recent a post must be |
 | `google.departure_hours` | e.g. `[7, 22]` to skip red-eye flights with kids |
-| `google.dates_per_route_month` | more dates per run = faster coverage, more risk of being blocked |
+| `google.max_requests_per_run`, `time_budget_minutes`, `recheck_share` | how many searches a run makes, its time limit, and how many go to re-checking the best dates |
+| `google.dates_per_route_month` | new dates tried per city-month when the budget allows |
 | `baseline_guess`, `season_price_factor` | the starting guess, until real prices exist |
 | `peaks`, `sale_calendar` | busy periods to avoid, and sale seasons to watch (approximate: check the dates) |
 
@@ -179,6 +376,9 @@ What none of them had, and this one adds:
 * a **weather comfort filter**;
 * **true family cost** across budget and full-service airlines;
 * a **promotion detector** that spots one airline cheap on many routes at once;
+* **whole-trip cost per day** (hotel and spending), not just the fare;
+* **school-holiday windows**, so families are not shown dates they cannot use;
+* Google's own **low/typical/high** verdict, as a second opinion on the baseline;
 * a "**cheap AND valuable**" rule before anything says BUY.
 
 ## Limits: read before booking
@@ -197,6 +397,13 @@ What none of them had, and this one adds:
   sooner.
 * Weather figures are long-term averages, not forecasts. The 2027 holiday and
   sale dates in `config.yaml` are approximate.
+* Hotel and spending figures are rough mid-range estimates for comparing
+  cities, not quotes.
+* Deal-site posts come from people who found the fare elsewhere: the
+  departure city and price are as they wrote them, and dates often run out
+  within hours.
+* The free SerpApi plan has 100 searches a month. The default of 3 a day
+  uses about 90.
 * **Always confirm the total on the airline's site for the whole family before
   paying.**
 

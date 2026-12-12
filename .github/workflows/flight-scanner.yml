@@ -1,6 +1,6 @@
 name: Flight scanner
 
-# Every 6 hours: scan KUL/SIN -> Japan & Korea (direct, comfortable months),
+# Every 2 hours: scan KUL/SIN -> Japan, Korea & Taiwan (direct, comfortable months),
 # update the price baseline and send a Telegram message only when a trip is
 # cheap AND worth it, or an airline promotion shows up. Sunday mornings also
 # send a weekly digest.
@@ -12,23 +12,52 @@ name: Flight scanner
 # Repository secrets: FLIGHT_TELEGRAM_BOT_TOKEN + FLIGHT_TELEGRAM_CHAT_ID for
 # a bot of its own; if absent, TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID (the
 # auction tracker's bot) are used. Optional TRAVELPAYOUTS_TOKEN adds the fare
-# cache: more dates checked per run.
+# cache: more dates checked per run. Optional SERPAPI_KEY (free plan: 100
+# searches a month) asks Google Flights whether the best trips are low,
+# typical or high for those dates, at most 3 lookups a day.
 on:
   schedule:
-    - cron: "23 */6 * * *"     # 08:23, 14:23, 20:23, 02:23 Malaysia time (UTC+8)
+    - cron: "23 */2 * * *"     # every 2 hours (mistake fares last hours); 08:23, 10:23 ... SG/MY time
   workflow_dispatch:
     inputs:
       digest:
         description: "Also send the weekly digest"
         type: boolean
         default: false
+      probe:
+        description: "Only test what Google Flights answers (no alerts, nothing saved)"
+        type: boolean
+        default: false
+
+env:
+  PYTHONUNBUFFERED: "1"      # show progress in the log as it happens
 
 concurrency:
   group: flight-scanner
   cancel-in-progress: false
 
 jobs:
+  probe:
+    if: ${{ inputs.probe }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: flight-scanner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: flight-scanner/requirements-scan.txt
+      - run: pip install -q --disable-pip-version-check -r requirements-scan.txt
+      - run: python -m flightscan probe
+
   scan:
+    if: ${{ !inputs.probe }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -41,10 +70,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements-scan.txt
+          cache: pip
+          cache-dependency-path: flight-scanner/requirements-scan.txt
+      - run: pip install -q --disable-pip-version-check -r requirements-scan.txt
       - name: Fetch fares
         env:
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}   # read-only data token
+        # stops by itself after google.time_budget_minutes (config.yaml)
         run: python -m flightscan scan --save output/fares.json --no-report
       - uses: actions/upload-artifact@v4
         with:
@@ -68,7 +100,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt      # no scraper in this job
+          cache: pip
+          cache-dependency-path: flight-scanner/requirements.txt
+      - run: pip install -q --disable-pip-version-check -r requirements.txt   # no scraper in this job
       - uses: actions/download-artifact@v4
         with:
           name: fares
@@ -79,10 +113,11 @@ jobs:
           FLIGHT_TELEGRAM_CHAT_ID: ${{ secrets.FLIGHT_TELEGRAM_CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
         run: |
           extra=""
-          # weekly digest: Sunday's first run (08:23 Malaysia time)
-          if [ "${{ inputs.digest }}" = "true" ] || { [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" = 7 ] && [ "$(date -u +%-H)" -lt 6 ]; }; then
+          # weekly digest: Sunday's first run (08:23 SG/MY time)
+          if [ "${{ inputs.digest }}" = "true" ] || { [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" = 7 ] && [ "$(date -u +%-H)" -lt 2 ]; }; then
             extra="--digest"
           fi
           python -m flightscan watch --from output/fares.json $extra

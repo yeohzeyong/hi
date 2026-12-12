@@ -24,8 +24,11 @@ from .climate import comfortable_months
 from .providers import (DemoProvider, Fare, GoogleFlightsProvider, ProviderError,
                         TravelpayoutsProvider)
 from .report import google_flights_link, print_seasons, print_trips, write_html
-from .scoring import build_trip, rank
-from .watch import (find_deals, format_alert, format_digest, format_promo, health_messages,
+from . import insights
+from .scoring import build_trip, in_windows, rank, travel_windows, window_months
+from . import leave
+from .planner import plan_google, remember
+from .watch import (Msg, find_deals, send_document, format_alert, format_digest, format_promo, health_messages,
                     judge, load_history, new_promos, save_history, send, update_history)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,8 +52,13 @@ def upcoming_months(n: int, today: date | None = None) -> list[str]:
 
 
 def plan_searches(cfg: dict, months: list[str], origins: list[str], cities: list[str] | None):
-    """(origin, destination dict, month) for every comfortable city-month."""
+    """(origin, destination dict, month) for every comfortable city-month,
+    inside your travel windows if you set any."""
     min_w = cfg["search"].get("min_weather_score", 70)
+    windows = travel_windows(cfg)
+    if windows:
+        allowed = window_months(windows)
+        months = [m for m in months if m in allowed]
     jobs = []
     for dest in cfg["destinations"]:
         if cities and dest["code"] not in cities and dest["name"].lower() not in cities:
@@ -109,8 +117,12 @@ def fetch_fares(args, cfg) -> dict | None:
         return out
 
     health = None
+    windows = travel_windows(cfg)
+    if windows:
+        print("Only inside: " + "; ".join(f"{n} {a:%d %b}–{b:%d %b %Y}" for a, b, n in windows))
     if source == "demo":
-        fares, name = run(DemoProvider((s["nights_min"], s["nights_max"]))), "demo"
+        fares, name = run(DemoProvider((s["nights_min"], s["nights_max"]), windows=windows,
+                                       cfg=cfg)), "demo"
     elif source == "travelpayouts" or (source == "auto" and token):
         try:
             fares = run(TravelpayoutsProvider())
@@ -127,12 +139,44 @@ def fetch_fares(args, cfg) -> dict | None:
                   "for Google Flights, or set TRAVELPAYOUTS_TOKEN, or run with --demo.",
                   file=sys.stderr)
             return None
-        g = GoogleFlightsProvider(cfg)
-        fares, name, health = run(g), "google", g.health.to_dict()
+        g = GoogleFlightsProvider(cfg, windows=windows)
+        hist = load_history(_history_path(args))
+        plan = plan_google(jobs, hist, cfg, g, windows=windows)
+        n_re = sum(1 for p in plan if p[4] == "recheck")
+        print(f"  plan: re-check {n_re} best-known date pairs, explore {len(plan) - n_re} new ones")
+        fares, checked = [], {}
+        for origin, code, dep, ret, _why in plan:
+            if g.gave_up or g.out_of_budget:
+                break
+            failed = g.health.failed
+            got = g.price(origin, code, dep, ret, max_t)
+            fares += got
+            h = g.health
+            if h.requests and h.requests % 10 == 0 and h.requests != getattr(g, "_shown", 0):
+                g._shown = h.requests
+                print(f"  … {h.requests} requests: {h.ok} ok, {h.empty} no flights, "
+                      f"{h.failed} failed, {h.seconds:.0f}s waiting for Google", flush=True)
+            if g.health.failed == failed:     # answered (maybe "no flights"), not an error
+                rk = f"{origin}-{code}-{dep:%Y-%m}"
+                checked[rk] = checked.get(rk, 0) + len(got)
+        name, health = "google", g.health.to_dict()
+        if g.health.broken:
+            checked = {}    # a blocked run says nothing about which routes have flights
+        _google_summary(g)
+        return {"fares": fares, "months": months, "provider": name, "health": health,
+                "checked": checked}
     else:
         print(f"Unknown source {source!r}", file=sys.stderr)
         return None
     return {"fares": fares, "months": months, "provider": name, "health": health}
+
+
+def _google_summary(g) -> None:
+    h = g.health
+    print(f"  Google Flights: {h.requests} requests ({h.ok} ok, {h.empty} no flights, "
+          f"{h.failed} failed) in {h.seconds:.0f}s"
+          + (" · stopped at the per-run limit" if g.out_of_budget else "")
+          + (" · gave up after repeated errors" if g.gave_up else ""))
 
 
 def _verify_with_google(fares: list[Fare], cfg: dict):
@@ -140,7 +184,7 @@ def _verify_with_google(fares: list[Fare], cfg: dict):
     dests = {d["code"]: d for d in cfg["destinations"]}
     trips = rank([build_trip(f, dests[f.destination], cfg) for f in fares
                   if f.destination in dests], cfg["weights"])
-    g = GoogleFlightsProvider(cfg)
+    g = GoogleFlightsProvider(cfg, windows=travel_windows(cfg))
     seen, verified, done = set(), [], set()
     for t in trips:
         f = t.fare
@@ -154,6 +198,7 @@ def _verify_with_google(fares: list[Fare], cfg: dict):
             done.add(key)
         if len(seen) >= cfg.get("google", {}).get("verify_top", 15) or g.gave_up:
             break
+    _google_summary(g)
     rest = [f for f in fares if (f.origin, f.destination, f.depart, f.ret) not in done]
     print(f"  Google Flights re-priced {len(done)} of the best {len(seen)} dates live")
     return verified + rest, g.health.to_dict()
@@ -162,11 +207,18 @@ def _verify_with_google(fares: list[Fare], cfg: dict):
 def to_trips(fares: list[Fare], cfg: dict):
     s = cfg["search"]
     dests = {d["code"]: d for d in cfg["destinations"]}
+    windows = travel_windows(cfg)
+    hol = leave.holidays(cfg)
     trips = []
     for f in fares:
         if f.destination not in dests:
             continue
-        if not (s["nights_min"] <= f.nights <= s["nights_max"]):
+        if not in_windows(f.depart, f.ret, windows):
+            continue
+        if cfg.get("trip"):
+            if not leave.fits(f.depart, f.ret, cfg, hol):
+                continue
+        elif not (s["nights_min"] <= f.nights <= s["nights_max"]):
             continue
         if max(f.transfers_out, f.transfers_back) > s.get("max_transfers", 0):
             continue
@@ -235,24 +287,43 @@ def watch_once(args, cfg) -> int:
 
     msgs = health_messages(hist, scan.get("health"))
     bases = judge(trips, hist, cfg)
+    if insights.refresh(trips, hist, cfg):      # Google's view on the best ones
+        bases = judge(trips, hist, cfg)
     deals = find_deals(trips, hist, cfg)
     promos = new_promos(trips, hist, bases, cfg)
     party = cfg["party"]
-    msgs += [format_promo(p, party, google_flights_link(p.best, party)) for p in promos]
-    msgs += [format_alert(d, party, google_flights_link(d.trip, party), cfg.get("alerts"))
-             for d in deals]
+    msgs = [Msg(m) for m in msgs]
+    for p in promos:
+        link = google_flights_link(p.best, party)
+        msgs.append(Msg(format_promo(p, party, link), [("✈️ Best one on Google Flights", link)]))
+    for d in deals:
+        link = google_flights_link(d.trip, party)
+        buttons = [("✈️ Check & track on Google Flights", link)]
+        if d.trip.fare.link and d.trip.fare.source != "google":
+            buttons.append(("💺 See the fare", d.trip.fare.link))
+        msgs.append(Msg(format_alert(d, party, link, cfg.get("alerts")), buttons))
+    if scan["provider"] != "demo":                 # deal sites' mistake fares and sales
+        from . import feeds
+        for p in feeds.check(hist, cfg):
+            msgs.append(Msg(feeds.format_post(p), [("🔎 See the deal", p.link)]))
     if args.digest and trips:
-        msgs.append(format_digest(trips, hist, cfg))
+        msgs.append(Msg(format_digest(trips, hist, cfg)))
     update_history(trips, hist, deals, promos)
+    remember(hist, trips, scan.get("checked", {}))
     save_history(hist_path, hist)
 
-    if scan["provider"] == "demo":
-        msgs = ["[DEMO - made-up price]\n" + m for m in msgs]
-    status = send(msgs)
-    print(f"{len(trips)} trips checked · {len(deals)} buy alert(s) · {len(promos)} promotion(s): {status}")
-    write_html(Path(args.out), trips, cfg, scan["months"], scan["provider"],
+    out = Path(args.out)
+    write_html(out, trips, cfg, scan["months"], scan["provider"],
                cfg["search"].get("min_weather_score", 70), hist=hist, bases=bases)
-    print(f"Report: {Path(args.out).resolve()}")
+    if scan["provider"] == "demo":
+        for m in msgs:
+            m.text = "[DEMO - made-up price]\n" + m.text
+    status = send(msgs)
+    if args.digest and trips:
+        status += " · " + send_document(out, "Full flight report: weather, top trips, price baseline")
+    print(f"{len(trips)} trips checked · {len(deals)} buy alert(s) · {len(promos)} promotion(s) · "
+          f"{len(msgs) - len(deals) - len(promos)} other message(s): {status}")
+    print(f"Report: {out.resolve()}")
     return 0
 
 
@@ -360,7 +431,12 @@ def main(argv=None) -> int:
     sb.add_argument("--history")
     sb.add_argument("--demo", action="store_true", help="use the demo history file")
 
+    sub.add_parser("probe", help="check what Google Flights answers from this machine")
+
     args = p.parse_args(argv)
+    if args.cmd == "probe":
+        from .probe import run as probe
+        return probe()
     cfg = load_config(Path(args.config))
     return {"scan": cmd_scan, "seasons": cmd_seasons, "watch": cmd_watch,
             "baseline": cmd_baseline}[args.cmd](args, cfg)

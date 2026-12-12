@@ -1,8 +1,12 @@
-# Family flight scanner settings. Every price is in MYR.
+# Flight scanner settings. Every price is in MYR.
+#
+# Prices are per person: one adult, return, direct, ticket only (no bags,
+# no hotel). For a family total instead, set adults/children below and turn on
+# the budget-airline extras and estimate_ground_costs.
 
 party:
-  adults: 2
-  children: 2          # aged 2-11 (paid seat)
+  adults: 1
+  children: 0          # aged 2-11 (paid seat)
   infants: 0           # under 2, on lap
   # What a child pays compared with an adult fare
   child_fare_budget: 1.0          # budget airlines charge kids the full fare
@@ -16,8 +20,8 @@ origins:
   SIN:
     name: Singapore
     # Getting from KL to Changi and back (coach about RM60-90 each way, plus
-    # one hotel night if the flight leaves early). Set to 0 if you live in SG/JB.
-    extra_cost_per_person: 150
+    # one hotel night if the flight leaves early). 0 = compare ticket prices only.
+    extra_cost_per_person: 0
 
 # Destinations: city code (for the fare cache) and the airports Google
 # Flights is asked about (one request each, so keep the list short)
@@ -29,6 +33,33 @@ destinations:
   - {code: SEL, name: Seoul,   country: Korea, climate: seoul,   airports: [ICN]}
   - {code: PUS, name: Busan,   country: Korea, climate: busan,   airports: [PUS]}
   - {code: CJU, name: Jeju,    country: Korea, climate: jeju,    airports: [CJU]}
+  - {code: TPE, name: Taipei,  country: Taiwan, climate: taipei, airports: [TPE]}
+  - {code: KHH, name: Kaohsiung, country: Taiwan, climate: kaohsiung, airports: [KHH]}
+
+# ------------------------------------------------------------ when you can go
+# Families with school-age children usually can only travel in school
+# holidays. Pick your calendar and the scanner looks ONLY at trips inside
+# those breaks, and stops treating school-holiday crowds as a reason to skip
+# (you have no choice; prices are compared with other school-holiday prices).
+#   none  = any date (pre-school children, or you can take them out of school)
+#   MY-B  = Malaysian schools, Group B (KL, Selangor, Johor, Penang, Perak ...)
+#   SG    = Singapore MOE schools
+travel:
+  only_school_holidays: none
+  extra_windows: []       # your own date ranges, e.g. {name: Leave, start: 2027-10-20, end: 2027-10-31}
+
+school_holidays:
+  # From KPM's 2027 academic calendar (Group B). Check moe.gov.my before booking.
+  MY-B:
+    - {name: "Term 1 break (incl. Hari Raya)", start: 2027-03-06, end: 2027-03-14}
+    - {name: "Mid-year break",                 start: 2027-05-22, end: 2027-06-06}
+    - {name: "Year-end break",                 start: 2027-12-04, end: 2027-12-31}
+  # From MOE Singapore's 2027 school terms. Check moe.gov.sg before booking.
+  SG:
+    - {name: "March holidays",     start: 2027-03-13, end: 2027-03-21}
+    - {name: "June holidays",      start: 2027-05-29, end: 2027-06-27}
+    - {name: "September holidays", start: 2027-09-04, end: 2027-09-12}
+    - {name: "Year-end holidays",  start: 2027-11-20, end: 2027-12-31}
 
 # Where prices come from, in order. "auto": with TRAVELPAYOUTS_TOKEN set, the
 # fare cache finds cheap dates and Google Flights re-prices the best ones live
@@ -38,52 +69,129 @@ source: auto
 
 google:
   dates_per_route_month: 2      # date pairs tried per city, origin and month, per run
-  prefer_departure_weekdays: [4, 5]   # Fri, Sat (0 = Monday)
+  prefer_departure_weekdays: [1, 2]   # Tue, Wed: usually the cheapest days to fly (0 = Monday)
+  avoid_peak_penalty: 10        # don't spend searches on dates in big busy periods (CNY, Golden Week...)
   departure_hours: null         # e.g. [7, 22] to skip red-eye departures with kids
   delay_seconds: 2              # pause between requests: be polite, avoid blocks
+  # Limits per run, so a run always finishes (and saves what it found) well
+  # inside the workflow's 30-minute timeout. Each run re-checks the best dates
+  # found so far (recheck_share of the budget) and spends the rest on new
+  # dates in the city-months checked least recently (see README).
+  max_requests_per_run: 60
+  time_budget_minutes: 18
+  request_timeout_seconds: 25
+  recheck_share: 0.4
+  dead_route_after_empty: 3     # no direct flights 3 times in a row: try weekly
   verify_top: 15                # with a token: how many cache finds to re-price live
+
+# Google's own verdict on a price ("low / typical / high" and the typical range
+# for your dates), through SerpApi. Optional: set the SERPAPI_KEY secret
+# (free plan at serpapi.com). Gives a trustworthy baseline from day one.
+# Each lookup uses one search from your monthly quota, so keep this small.
+google_insights:
+  max_per_day: 3          # lookups per day (4 runs a day: under 100 a month)
+  refresh_days: 7         # look a route-month up again after this many days
 
 search:
   months_ahead: 12          # scan this many months from today
-  nights_min: 6
-  nights_max: 11
+  nights_min: 8             # used only if the `trip` block below is removed
+  nights_max: 13
   max_transfers: 0          # 0 = direct flights only (your choice). 1 = allow one stop
   # A month is scanned for a city only when its weather (no festival bonus)
   # scores at least this much and it is neither too cold, too hot nor rainy.
   min_weather_score: 70
 
 # How the final value score is built (should add up to 1.0)
+# Ranking. mode: price = cheapest first; trips within prefer_within RM of
+# each other are ordered by: both weekends, public holiday inside, weather.
+# (mode: value would mix price, comfort and convenience by the weights below.)
 weights:
-  price: 0.45        # cheaper family total = better
-  comfort: 0.40      # weather + seasonal highlights - crowd penalties
-  convenience: 0.15  # direct flights, short travel time
+  mode: price
+  prefer_within: 50
+  min_comfort: 80          # weather (after crowds) below this sinks to the bottom
+  price: 0.45
+  comfort: 0.40
+  convenience: 0.15
 
 # Budget airlines sell fares without bags, meals or seats, so the scanner adds
 # these per person (adult and child), return trip, before comparing them with
 # full-service fares. Edit these to match what you would really buy.
-budget_extras_per_person:
-  checked_bag: 300     # 20 kg each way, booked in advance
-  meals: 80            # one meal each way on a 6-7 h flight
-  seats: 100           # so the family sits together
+# Budget-airline extras added to the price (bags, meals, seats). Off: prices
+# are the ticket alone, as airlines and Google show them. To include them:
+#   budget_extras_per_person: {meals: 80, seats: 100}
+#   budget_checked_bags: 1            # bags for the whole party
+#   budget_checked_bag_price: 300     # one 20 kg bag, return
+budget_extras_per_person: {}
+budget_checked_bags: 0
+budget_checked_bag_price: 300
 
 # IATA codes and names treated as budget airlines
-budget_airlines: [AK, D7, FD, Z2, TR, 7C, TW, LJ, BX, RS, MM, GK, ZG, IJ, 5J, VJ, ZE, YP]
-budget_airline_names: [AirAsia, Scoot, Jeju Air, "T'way", Jin Air, Air Busan, Air Seoul, Peach, Jetstar, ZIPAIR, Spring Japan, Cebu, VietJet, Eastar, Air Premia]
+budget_airlines: [AK, D7, FD, Z2, TR, 7C, TW, LJ, BX, RS, MM, GK, ZG, IJ, 5J, VJ, ZE, YP, IT]
+budget_airline_names: [AirAsia, Scoot, Jeju Air, "T'way", Jin Air, Air Busan, Air Seoul, Peach, Jetstar, ZIPAIR, Spring Japan, Cebu, VietJet, Eastar, Air Premia, Tigerair]
+
+# --------------------------------------------------- the rest of the holiday
+# "Worth the money" means the whole trip, not just the flight: a cheap flight
+# to Tokyo still comes with Tokyo hotels. Rough mid-range estimates, MYR:
+#   hotel_per_night   one family room (up to 4 people), ordinary season
+#   daily_per_person  food, local transport and sights for an adult
+# Children count as 60%. Hotels follow season_price_factor. Edit to taste.
+ground_costs:
+  TYO: {hotel_per_night: 650, daily_per_person: 220}
+  OSA: {hotel_per_night: 520, daily_per_person: 200}
+  SPK: {hotel_per_night: 480, daily_per_person: 200}
+  FUK: {hotel_per_night: 420, daily_per_person: 180}
+  SEL: {hotel_per_night: 450, daily_per_person: 170}
+  PUS: {hotel_per_night: 380, daily_per_person: 150}
+  CJU: {hotel_per_night: 400, daily_per_person: 180}   # includes a rental car share
+  TPE: {hotel_per_night: 380, daily_per_person: 130}
+  KHH: {hotel_per_night: 280, daily_per_person: 110}
+ground_cost_people_per_room: 4
+ground_cost_child_share: 0.6
+
+# Your leave. A trip must cover at least `weekdays` weekdays and take at most
+# `max_leave_days` of leave; public holidays on weekdays need no leave. With 7
+# and 7: Sat -> Tue 11 days later uses both weekends; a holiday inside saves a
+# day of leave or adds one to the trip.
+trip:
+  weekdays: 7
+  max_leave_days: 7
+
+# Public holidays (Singapore, MOM 2027 list). Only weekdays matter: a
+# holiday on a Saturday (Labour Day 1 May, Christmas 25 Dec 2027) gives no
+# extra day off. Festival dates follow the moon: check MOM's list nearer the time.
+public_holidays:
+  - {date: 2026-12-25, name: Christmas}
+  - {date: 2027-01-01, name: New Year's Day}
+  - {date: 2027-02-08, name: Chinese New Year (observed)}
+  - {date: 2027-03-10, name: Hari Raya Puasa}
+  - {date: 2027-03-26, name: Good Friday}
+  - {date: 2027-05-17, name: Hari Raya Haji}
+  - {date: 2027-05-20, name: Vesak Day}
+  - {date: 2027-08-09, name: National Day}
+  - {date: 2027-10-28, name: Deepavali}
 
 # Busy periods: fares go up and places are crowded. Any trip that overlaps one
-# loses `penalty` comfort points and is flagged. Dates are approximate:
-# check the official calendars before you book.
+# loses `penalty` comfort points and is flagged; one costing 15+ points
+# (alerts.max_peak_penalty_buy) is never a BUY. `kind: school` periods are
+# ignored when you travel only in school holidays. Festival dates are
+# approximate: check before you book.
 peaks:
+  - {name: "New Year holidays",                 start: 2026-12-27, end: 2027-01-03, penalty: 12, where: all}
   - {name: "Chinese New Year / Seollal",        start: 2027-02-04, end: 2027-02-10, penalty: 15, where: all}
-  - {name: "Hari Raya Aidilfitri (approx.)",    start: 2027-03-06, end: 2027-03-16, penalty: 10, where: all}
-  - {name: "Singapore March school holidays",   start: 2027-03-13, end: 2027-03-21, penalty: 5,  where: all}
+  - {name: "Hari Raya Aidilfitri",              start: 2027-03-08, end: 2027-03-14, penalty: 10, where: all}
+  - {name: "Malaysian school break (Mar)",      start: 2027-03-06, end: 2027-03-14, penalty: 5,  where: all, kind: school}
+  - {name: "Singapore March school holidays",   start: 2027-03-13, end: 2027-03-21, penalty: 5,  where: all, kind: school}
   - {name: "Japan cherry blossom rush",         start: 2027-03-25, end: 2027-04-07, penalty: 8,  where: Japan}
+  - {name: "Taiwan Tomb Sweeping long weekend", start: 2027-04-02, end: 2027-04-05, penalty: 8,  where: Taiwan}
   - {name: "Japan Golden Week",                 start: 2027-04-29, end: 2027-05-05, penalty: 20, where: Japan}
-  - {name: "MY/SG mid-year school holidays",    start: 2027-05-29, end: 2027-06-13, penalty: 8,  where: all}
+  - {name: "MY/SG mid-year school holidays",    start: 2027-05-22, end: 2027-06-27, penalty: 8,  where: all, kind: school}
   - {name: "Japan Obon",                        start: 2027-08-13, end: 2027-08-16, penalty: 15, where: Japan}
+  - {name: "Singapore September school holidays", start: 2027-09-04, end: 2027-09-12, penalty: 5, where: all, kind: school}
   - {name: "Korea Chuseok",                     start: 2027-09-14, end: 2027-09-16, penalty: 15, where: Korea}
+  - {name: "China Golden Week (crowds and fares up in Japan, Korea, Taiwan)", start: 2027-10-01, end: 2027-10-07, penalty: 10, where: all}
+  - {name: "Taiwan National Day long weekend",  start: 2027-10-08, end: 2027-10-11, penalty: 8,  where: Taiwan}
   - {name: "Kyoto/Tokyo autumn-leaf weekends",  start: 2027-11-20, end: 2027-11-28, penalty: 5,  where: Japan}
-  - {name: "MY/SG year-end school holidays",    start: 2027-11-20, end: 2027-12-31, penalty: 10, where: all}
+  - {name: "MY/SG year-end school holidays",    start: 2027-11-20, end: 2027-12-31, penalty: 10, where: all, kind: school}
   - {name: "Japan New Year",                    start: 2027-12-28, end: 2028-01-04, penalty: 15, where: Japan}
 
 # When `watch` tells you to buy (see README: runs every 6 hours on GitHub).
@@ -93,14 +201,17 @@ alerts:
   min_comfort_buy: 80         # weather comfort out of 100, after busy-period penalties
   max_stops_buy: 0            # direct flights only
   min_convenience_buy: 50
+  max_peak_penalty_buy: 14    # a busy period costing 15+ points (Golden Week, CNY...) rules out BUY
   # "Cheap": compared with the baseline for that origin, city and month
-  min_samples: 8              # scans before a route-month's own history is trusted (~2 days)
+  min_samples: 8              # scans before a route-month's own history is trusted (~16 h at one scan every 2 h)
   cheap_min_under: 0.10       # BUY: in the cheapest 25% seen AND 10%+ under normal
   promo_pct_min_under: 0.15   # BUY NOW: in the cheapest 10% seen AND 15%+ under normal...
   promo_min_under: 0.25       # ...or 25%+ under normal
   buy_soon_days: 60           # inside this, a fair price is worth taking
-  budget_family_total: 9000   # never alert above this (RM, whole family, all-in)...
+  only_best: true             # patient: alert only promotion-level prices and mistake fares
+  budget_family_total: 3000   # never alert above this (RM per person in per-person mode)...
   error_fare: 0.40            # ...unless it is 40%+ under normal: possible mistake fare
+  snapshot_min_fares: 8       # from the first scan: 40%+ under the other dates of that month
   # Promotions: one airline 20%+ under normal on 3+ routes/months in one scan
   promo_min_routes: 3
   promo_min_discount: 0.20
@@ -114,9 +225,11 @@ alerts:
 # direct flight in an ordinary month. Replaced automatically by your own price
 # history after a few days, or right away with `baseline --bootstrap`.
 baseline_guess:
-  per_person: {TYO: 1900, OSA: 1800, SPK: 2200, FUK: 2000, SEL: 1700, PUS: 1900, CJU: 1800}
+  # typical return ticket per person, direct, until real prices are collected
+  per_person: {TYO: 1750, OSA: 1650, SPK: 2050, FUK: 1850, SEL: 1550, PUS: 1750, CJU: 1650, TPE: 1150, KHH: 1150}
 
 # How much dearer each month usually is (school holidays, blossoms, autumn).
+# Also scales the hotel estimates.
 # Used to scale the guess and to borrow other months' history for a route.
 season_price_factor: {1: 0.95, 2: 0.95, 3: 1.05, 4: 1.15, 5: 0.95, 6: 1.0, 7: 1.0, 8: 1.05, 9: 0.9, 10: 1.1, 11: 1.15, 12: 1.3}
 
@@ -127,3 +240,14 @@ sale_calendar:
   - {name: NATAS Travel Fair (Singapore), months: [2, 3, 8, 9], note: "Usually Feb/Mar and Aug/Sept, check natas.travel."}
   - {name: 11.11 / 12.12 online sales, months: [11, 12], note: "Many airlines run one-day promos on these dates."}
   - {name: AirAsia / Scoot seat sales, months: [], note: "Several times a year at short notice; the promo detector catches them."}
+
+# Deal sites that post mistake fares and flash sales, read every run. Only
+# posts from Kuala Lumpur or Singapore to your cities or countries, posted in
+# the last `max_age_days`, are sent, each once. Not checked against weather or
+# leave. Set enabled: false to turn off.
+deal_feeds:
+  enabled: true
+  max_age_days: 3
+  feeds:
+    - {name: Secret Flying, url: "https://www.secretflying.com/feed/"}
+    - {name: Fly4free, url: "https://www.fly4free.com/feed/"}

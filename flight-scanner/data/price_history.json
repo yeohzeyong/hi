@@ -1,0 +1,23 @@
+{
+ "alerted": {},
+ "alerted_routes": {},
+ "best_dates": {},
+ "bootstrap": {},
+ "checked": {},
+ "health": {
+  "google": {
+   "at": "2026-12-12T02:39+00:00",
+   "blocked": true,
+   "broken": true,
+   "empty": 33,
+   "failed": 21,
+   "last_error": "GoogleBlocked: Google showed its bot check ('Verifying...') instead of results",
+   "ok": 6,
+   "requests": 60,
+   "seconds": 13
+  }
+ },
+ "insights": {},
+ "promos": {},
+ "routes": {}
+}

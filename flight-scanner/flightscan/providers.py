@@ -84,11 +84,26 @@ class TravelpayoutsProvider:
 
     def search(self, origin: str, destination: str, month: str,
                max_transfers: int) -> list[Fare]:
+        """Cached return fares leaving in `month`, coming back that month or
+        the next (two requests: trips late in a month return the month after)."""
+        y, m = map(int, month.split("-"))
+        nxt = f"{y + (m == 12)}-{m % 12 + 1:02d}"
+        out, seen = [], set()
+        for back in (month, nxt):
+            for f in self._search(origin, destination, month, back, max_transfers):
+                key = (f.depart, f.ret, f.airline, f.price_per_adult)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(f)
+        return out
+
+    def _search(self, origin: str, destination: str, month: str, back: str,
+                max_transfers: int) -> list[Fare]:
         params = {
             "origin": origin,
             "destination": destination,
             "departure_at": month,       # YYYY-MM
-            "return_at": month,
+            "return_at": back,
             "one_way": "false",
             "direct": "true" if max_transfers == 0 else "false",
             "currency": "myr",
@@ -127,7 +142,8 @@ class TravelpayoutsProvider:
     @staticmethod
     def _parse(origin: str, destination: str, row: dict) -> Fare | None:
         try:
-            dep = datetime.fromisoformat(row["departure_at"]).date()
+            dep_dt = datetime.fromisoformat(row["departure_at"])
+            dep = dep_dt.date()
             ret = datetime.fromisoformat(row["return_at"]).date()
         except (KeyError, TypeError, ValueError):
             return None
@@ -145,11 +161,37 @@ class TravelpayoutsProvider:
             link=f"https://www.aviasales.com{link}" if link else None,
             source="travelpayouts",
             extra={"airports": f"{row.get('origin_airport', origin)}-"
-                               f"{row.get('destination_airport', destination)}"},
+                               f"{row.get('destination_airport', destination)}",
+                   "depart_hour": dep_dt.hour, "depart_minute": dep_dt.minute},
         )
 
 
 # ------------------------------------------------------------ Google Flights
+
+def candidate_departures(month: str, nights: tuple[int, int], windows=(),
+                         today: date | None = None) -> list[date]:
+    """Departure days in a month that are far enough ahead and, with travel
+    windows, leave room to be back before the window ends."""
+    y, m = map(int, month.split("-"))
+    today = today or date.today()
+    days = [date(y, m, d) for d in range(1, calendar.monthrange(y, m)[1] + 1)]
+    days = [d for d in days if d > today + timedelta(days=2)]
+    if windows:
+        days = [d for d in days
+                if any(s <= d and d + timedelta(days=nights[0]) <= e for s, e, _ in windows)]
+    return days
+
+
+def fit_return(dep: date, nights: int, nights_range: tuple[int, int], windows=()) -> date | None:
+    """Return date for `nights`, shortened if needed to stay inside a window."""
+    if not windows:
+        return dep + timedelta(days=nights)
+    for s, e, _ in windows:
+        if s <= dep <= e:
+            n = min(nights, (e - dep).days)
+            return dep + timedelta(days=n) if n >= nights_range[0] else None
+    return None
+
 
 class Health:
     """Counts what happened to each request, so a broken scraper is noticed
@@ -159,20 +201,28 @@ class Health:
     def __init__(self):
         self.requests = self.ok = self.empty = self.failed = 0
         self.last_error = ""
+        self.seconds = 0.0       # time spent waiting for Google
+        self.blocked = False     # Google showed a bot check
 
     @property
     def broken(self) -> bool:
-        return self.requests >= 5 and self.ok == 0 and self.failed > self.empty
+        # Blocked machines also get "no flights" pages for routes that are
+        # flown every day, so mostly-empty answers count as broken too.
+        return self.blocked or (self.requests >= 10 and self.ok < 0.1 * self.requests) \
+            or (self.requests >= 5 and self.ok == 0 and self.failed > self.empty)
 
     def to_dict(self) -> dict:
         return {"requests": self.requests, "ok": self.ok, "empty": self.empty,
                 "failed": self.failed, "last_error": self.last_error[:200],
-                "broken": self.broken}
+                "seconds": round(self.seconds),
+                "blocked": self.blocked, "broken": self.broken}
 
 
 def _default_fetch(params: dict):
     # Imported here so the alert job (which holds the secrets) never needs it.
-    from fast_flights import FlightQuery, Passengers, create_query, get_flights
+    from fast_flights import FlightQuery, Passengers, create_query
+    from fast_flights.parser import parse
+    from primp import Client
 
     legs = [FlightQuery(date=params["depart"], from_airport=params["origin"],
                         to_airport=params["airport"], **params["hours"]),
@@ -185,18 +235,33 @@ def _default_fetch(params: dict):
         currency="MYR", language="en", max_stops=params["max_stops"],
         hide_separate_and_self_transfer=True,   # no re-checking bags with kids
     )
-    return get_flights(q), q.url()
+    # Same request as fast_flights.get_flights, plus a timeout: without one a
+    # single stuck request can hold the job until GitHub kills it.
+    client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
+                    cookie_store=True, timeout=params.get("timeout", 25))
+    res = client.get("https://www.google.com/travel/flights", params=q.params())
+    if res.status_code == 429:
+        raise GoogleBlocked("Google rate limit (HTTP 429)")
+    if "<title>Verifying" in (res.text or "")[:5000]:
+        raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
+    return parse(res.text), q.url()
 
 
 class NoFlights(Exception):
     pass
 
 
+class GoogleBlocked(RuntimeError):
+    """Google answered with a bot check: it is not serving this machine."""
+
+
 class GoogleFlightsProvider:
     name = "google"
 
-    def __init__(self, cfg: dict, fetch=None, sleep=time.sleep, slot: int | None = None):
+    def __init__(self, cfg: dict, fetch=None, sleep=time.sleep, slot: int | None = None,
+                 windows=(), clock=time.monotonic):
         g = cfg.get("google", {})
+        self.windows = list(windows)
         party = cfg["party"]
         self.party = (party["adults"], party["children"], party.get("infants", 0))
         self.nights = (cfg["search"]["nights_min"], cfg["search"]["nights_max"])
@@ -206,12 +271,25 @@ class GoogleFlightsProvider:
         self.hours = ({"earliest_departure_hour": hours[0], "latest_departure_hour": hours[1]}
                       if hours else {})
         self.delay = g.get("delay_seconds", 2.0)
+        self.timeout = g.get("request_timeout_seconds", 25)
+        # Hard limits per run, so the job always finishes (and saves what it
+        # found) well inside the workflow's 30-minute timeout.
+        self.max_requests = g.get("max_requests_per_run", 60)
+        self.deadline = clock() + 60 * g.get("time_budget_minutes", 18)
+        self.clock = clock
+        self.out_of_budget = False
         self.airports = {d["code"]: d.get("airports", [d["code"]]) for d in cfg["destinations"]}
+        self.country = {d["code"]: d.get("country") for d in cfg["destinations"]}
+        self.cfg = cfg
+        limit = g.get("avoid_peak_penalty", 10)
+        self.big_peaks = [(date.fromisoformat(str(p["start"])), date.fromisoformat(str(p["end"])),
+                           p.get("where", "all")) for p in cfg.get("peaks", [])
+                          if p.get("penalty", 0) >= limit and p.get("kind") != "school"]
         self.fetch = fetch or self._fetch_default
         self.sleep = sleep
-        # Which dates to sample rotates every 6 hours, so successive runs
+        # Which dates to sample rotates every 2 hours (one scan), so successive runs
         # cover different days of the month.
-        self.slot = slot if slot is not None else int(time.time() // (6 * 3600))
+        self.slot = slot if slot is not None else int(time.time() // (2 * 3600))
         self.health = Health()
         self._fails_in_row = 0
         self._paused = 0.0
@@ -225,11 +303,32 @@ class GoogleFlightsProvider:
             raise RuntimeError("fast-flights is not installed: pip install -r requirements-scan.txt") from e
 
     # -- date sampling
+    def _calm(self, destination: str, dep: date, ret: date) -> bool:
+        country = self.country.get(destination)
+        return not any(s <= ret and dep <= e and w in ("all", country) for s, e, w in self.big_peaks)
+
     def sample_dates(self, origin: str, destination: str, month: str) -> list[tuple[date, date]]:
-        y, m = map(int, month.split("-"))
-        today = date.today()
-        days = [date(y, m, d) for d in range(1, calendar.monthrange(y, m)[1] + 1)
-                if date(y, m, d) > today + timedelta(days=2)]
+        if self.cfg.get("trip"):
+            # only dates that fit your leave; busy periods skipped if possible
+            from .leave import trip_pairs
+            pairs = trip_pairs(month, self.cfg, windows=self.windows)
+            pairs = [p for p in pairs if self._calm(destination, *p)] or pairs
+            if not pairs:
+                return []
+            rnd = random.Random(f"{origin}{destination}{month}{self.slot}")
+            cheap_days = [p for p in pairs if p[0].weekday() in self.prefer_weekdays] or pairs
+            picks = []
+            for i in range(self.dates_per_month):
+                picks.append(rnd.choice(cheap_days if i % 2 == 0 else pairs))
+            return sorted(set(picks))
+        days = candidate_departures(month, self.nights, self.windows)
+        # Busy periods (New Year, CNY, Golden Week...) are dear and score
+        # badly anyway: spend the searches on other dates when there are any.
+        country = self.country.get(destination)
+        calm = [d for d in days
+                if not any(s <= d + timedelta(days=self.nights[0]) and d <= e and w in ("all", country)
+                           for s, e, w in self.big_peaks)]
+        days = calm or days
         if not days:
             return []
         rnd = random.Random(f"{origin}{destination}{month}{self.slot}")
@@ -238,7 +337,9 @@ class GoogleFlightsProvider:
         for i in range(self.dates_per_month):
             pool = preferred if i % 2 == 0 else days
             dep = rnd.choice(pool)
-            picks.append((dep, dep + timedelta(days=rnd.randint(*self.nights))))
+            ret = fit_return(dep, rnd.randint(*self.nights), self.nights, self.windows)
+            if ret:
+                picks.append((dep, ret))
         return sorted(set(picks))
 
     def search(self, origin: str, destination: str, month: str, max_transfers: int) -> list[Fare]:
@@ -258,30 +359,44 @@ class GoogleFlightsProvider:
         adults, children, infants = self.party
         params = {"origin": origin, "airport": airport, "depart": dep.isoformat(),
                   "ret": ret.isoformat(), "adults": adults, "children": children,
-                  "infants": infants, "max_stops": max_transfers, "hours": self.hours}
-        if self.gave_up:
+                  "infants": infants, "max_stops": max_transfers, "hours": self.hours,
+                  "timeout": self.timeout}
+        if self.gave_up or self.out_of_budget:
+            return []
+        left = self.deadline - self.clock()
+        if self.health.requests >= self.max_requests or left <= self._paused:
+            self.out_of_budget = True
             return []
         if self._paused:
             self.sleep(self._paused)
         self.health.requests += 1
+        t0 = self.clock()
         try:
             result, url = self.fetch(params)
         except Exception as e:  # noqa: BLE001
+            self.health.seconds += self.clock() - t0
             if type(e).__name__ == "FlightsNotFound":
                 self.health.empty += 1
                 self._fails_in_row = 0
                 return []
             self.health.failed += 1
             self.health.last_error = f"{type(e).__name__}: {e}"
+            if isinstance(e, GoogleBlocked) or type(e).__name__ == "GoogleBlocked":
+                self.health.blocked = True
+            if self.health.blocked and self.health.ok == 0 and self.health.failed >= 3:
+                self.gave_up = True   # a bot check does not lift within one run
+                return []
             self._fails_in_row += 1
-            if self._fails_in_row >= 6:
-                self.gave_up = True   # blocked or page changed: stop for this run
+            if self._fails_in_row >= 5:
+                # Blocked or page changed: stop for this run. The next run, 6
+                # hours later, is the real back-off; waiting minutes inside a
+                # run only burns the job's time.
+                self.gave_up = True
                 return []
             if self._fails_in_row >= 3:
-                # Probably rate-limited: back off 1, 2, 4 ... up to 15 minutes
-                # instead of hammering Google (FareBot's approach).
-                self._paused = min(900, max(60, self._paused * 2 or 60))
+                self._paused = 30     # one short pause in case it was a blip
             return []
+        self.health.seconds += self.clock() - t0
         self._fails_in_row, self._paused = 0, 0.0
         self.health.ok += 1
         self.sleep(self.delay)
@@ -297,13 +412,18 @@ class GoogleFlightsProvider:
         flying = sum((s.duration or 0) for s in segs)
         names = list(getattr(r, "airlines", []) or [])
         code = r.type if r.type and r.type != "multi" else (names[0] if names else "??")
+        extra = {"airports": f"{origin}-{airport}", "airline_names": names}
+        try:   # local departure time of the first flight, to spot red-eyes
+            h, mnt = segs[0].departure.time
+            extra.update(depart_hour=int(h), depart_minute=int(mnt))
+        except (IndexError, AttributeError, TypeError, ValueError):
+            pass
         return Fare(
             origin=origin, destination=destination, depart=dep, ret=ret,
             price_per_adult=0.0, price_total=float(r.price), airline=code,
             transfers_out=stops, transfers_back=stops,   # return leg assumed similar
             duration_min=int(flying * 2 + stops * 2 * 90) if flying else None,
-            link=url, source="google",
-            extra={"airports": f"{origin}-{airport}", "airline_names": names},
+            link=url, source="google", extra=extra,
         )
 
 
@@ -311,7 +431,7 @@ class GoogleFlightsProvider:
 
 # Rough round-trip economy level per adult, MYR, from KUL with a budget carrier
 _DEMO_BASE = {"TYO": 1500, "OSA": 1400, "SPK": 1750, "FUK": 1650,
-              "SEL": 1300, "PUS": 1500, "CJU": 1450}
+              "SEL": 1300, "PUS": 1500, "CJU": 1450, "TPE": 1050, "KHH": 1100}
 # Month price level (school holidays, festivals, sakura, autumn leaves)
 _DEMO_SEASON = {1: 0.95, 2: 0.9, 3: 1.05, 4: 1.2, 5: 0.95, 6: 1.0,
                 7: 1.0, 8: 1.05, 9: 0.9, 10: 1.1, 11: 1.15, 12: 1.35}
@@ -319,9 +439,14 @@ _DEMO_CARRIERS = {
     "KUL": {"budget": "D7", "full": ["MH", "JL", "NH", "KE", "OZ"]},
     "SIN": {"budget": "TR", "full": ["SQ", "JL", "NH", "KE", "OZ"]},
 }
+_DEMO_FULL_BY_COUNTRY = {  # full-service airlines that fly each country
+    "JP": ["JL", "NH"], "KR": ["KE", "OZ"], "TW": ["CI", "BR", "JX"],
+}
+_DEMO_COUNTRY = {"TYO": "JP", "OSA": "JP", "SPK": "JP", "FUK": "JP",
+                 "SEL": "KR", "PUS": "KR", "CJU": "KR", "TPE": "TW", "KHH": "TW"}
 _DEMO_DIRECT = {  # routes the demo pretends are flown non-stop
-    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU"},
-    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU"},
+    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH"},
+    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH"},
 }
 
 
@@ -331,8 +456,10 @@ class DemoProvider:
     sale, so the baseline, BUY alerts and promotion detector can be tried."""
     name = "demo"
 
-    def __init__(self, nights=(6, 11), slot: int | None = None):
+    def __init__(self, nights=(6, 11), slot: int | None = None, windows=(), cfg: dict | None = None):
         self.nights = nights
+        self.cfg = cfg if cfg and cfg.get("trip") else None
+        self.windows = list(windows)
         env = os.environ.get("FLIGHTSCAN_DEMO_SLOT")
         self.slot = slot if slot is not None else int(env) if env else int(time.time() // 21600)
 
@@ -352,11 +479,24 @@ class DemoProvider:
         direct = destination in _DEMO_DIRECT[origin]
         sale = self._sale(origin)
         fares = []
+        if self.cfg:
+            from .leave import trip_pairs
+            pairs = trip_pairs(month, self.cfg, today=date(2000, 1, 1), windows=self.windows)
+            days = None
+        else:
+            pairs = None
+            days = candidate_departures(month, self.nights, self.windows, today=date(2000, 1, 1))
+        if not (pairs or days):
+            return []
         for i in range(6):
             budget = i % 2 == 0
-            day = rnd.randint(1, 20)
-            dep = date(y, m, day)
-            ret = dep + timedelta(days=rnd.randint(*self.nights))
+            if pairs:
+                dep, ret = rnd.choice(pairs)
+            else:
+                dep = rnd.choice(days)
+                ret = fit_return(dep, rnd.randint(*self.nights), self.nights, self.windows)
+            if not ret:
+                continue
             stops = 0 if direct else 1
             if not budget and rnd.random() < 0.35:
                 stops = 1  # cheaper connection on a full-service airline
@@ -369,10 +509,15 @@ class DemoProvider:
             if stops and not budget:
                 price *= 0.82
             carriers = _DEMO_CARRIERS[origin]
-            airline = carriers["budget"] if budget else rnd.choice(carriers["full"])
+            home = "MH" if origin == "KUL" else "SQ"
+            full = [home] + _DEMO_FULL_BY_COUNTRY.get(_DEMO_COUNTRY.get(destination), carriers["full"])
+            airline = carriers["budget"] if budget else rnd.choice(full)
             hours = {"TYO": 7, "OSA": 6.5, "SPK": 8, "FUK": 6, "SEL": 6.5,
-                     "PUS": 6, "CJU": 6}.get(destination, 7)
+                     "PUS": 6, "CJU": 6, "TPE": 4.5, "KHH": 4}.get(destination, 7)
             dur = int((hours * 2 + stops * 2 * 3.5) * 60)
+            # budget long-haul flights from KUL often leave around midnight
+            dep_hour = rnd.choice([0, 1, 23]) if budget and hours > 6 else rnd.choice([8, 9, 10, 14])
             fares.append(Fare(origin, destination, dep, ret, round(price, 0),
-                              airline, stops, stops, dur, None, "demo"))
+                              airline, stops, stops, dur, None, "demo",
+                              extra={"depart_hour": dep_hour, "depart_minute": 15}))
         return fares

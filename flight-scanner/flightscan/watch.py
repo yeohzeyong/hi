@@ -21,15 +21,16 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .baseline import (Verdict, baseline_for, cheap_under, detect_promos, month_name, promo_under,
                        sale_seasons, verdict)
-from .scoring import Trip
+from . import insights
+from .scoring import Trip, travel_windows
 
-KEEP_SAMPLES = 240  # per route-month: about 2 months of scans every 6 hours
+KEEP_SAMPLES = 720  # per route-month: about 2 months of scans every 2 hours
 
 
 @dataclass
@@ -46,7 +47,8 @@ def trip_key(t: Trip) -> str:
 
 def load_history(path: Path) -> dict:
     hist = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health"):
+    for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health", "insights",
+              "checked", "best_dates"):
         hist.setdefault(k, {})
     return hist
 
@@ -69,10 +71,29 @@ def baselines_for(trips: list[Trip], hist: dict, cfg: dict) -> dict:
 def judge(trips: list[Trip], hist: dict, cfg: dict) -> dict:
     """Attach a verdict to every trip (before this scan joins the history)."""
     rules = cfg.get("alerts", {})
+    days = cfg.get("google_insights", {}).get("refresh_days", 7)
     bases = baselines_for(trips, hist, cfg)
     for t in trips:
-        t.verdict = verdict(t, bases.get(t.route_key), rules)
+        ins = insights.fresh(hist, t.route_key, days)
+        t.verdict = verdict(t, bases.get(t.route_key), rules,
+                            google=insights.compare(t, ins), insight=ins)
     return bases
+
+
+def snapshot_medians(trips: list[Trip], min_fares: int = 8) -> dict[str, float]:
+    """Median price of each route-month in this scan, where the scan has
+    enough different dates (the fare cache returns a whole month)."""
+    by: dict[str, dict] = {}
+    for t in trips:
+        by.setdefault(t.route_key, {})
+        k = (t.fare.depart, t.fare.ret)
+        by[t.route_key][k] = min(t.family_total, by[t.route_key].get(k, t.family_total))
+    out = {}
+    for rk, prices in by.items():
+        vals = sorted(prices.values())
+        if len(vals) >= min_fares:
+            out[rk] = vals[len(vals) // 2]
+    return out
 
 
 def find_deals(trips: list[Trip], hist: dict, cfg: dict) -> list[Deal]:
@@ -82,15 +103,26 @@ def find_deals(trips: list[Trip], hist: dict, cfg: dict) -> list[Deal]:
     realert = rules.get("realert_drop", 0.05)
     min_comfort = rules.get("min_comfort", 75)
 
+    patient = rules.get("only_best", False)
+    snap = snapshot_medians(trips, rules.get("snapshot_min_fares", 8))
     deals: dict[str, Deal] = {}
     for t in sorted(trips, key=lambda t: t.family_total):
         v = getattr(t, "verdict", None)
         if v is None or t.comfort < min_comfort:
             continue
         b = v.baseline
-        error = bool(b and b.source != "guess" and t.family_total <= b.median * (1 - error_cut))
+        trusted = bool(b and b.source != "guess")
+        # A mistake fare: far under the normal price, judged by the history
+        # or, from the very first scan, by the other dates of the same month
+        error = bool((trusted and t.family_total <= b.median * (1 - error_cut))
+                     or (t.route_key in snap and t.family_total <= snap[t.route_key] * (1 - error_cut)))
         over_budget = bool(budget and t.family_total > budget)
-        if not (error or (v.buy and not over_budget)):
+        if patient:
+            # waiting for the best: promotion-level prices (vs real history) and mistake fares only
+            wanted = error or (v.action == "BUY NOW" and trusted and not over_budget)
+        else:
+            wanted = error or (v.buy and not over_budget)
+        if not wanted:
             continue
         last = hist["alerted"].get(trip_key(t))
         if last and t.family_total > last["total"] * (1 - realert):
@@ -151,9 +183,15 @@ def health_messages(hist: dict, health: dict | None) -> list[str]:
     was = hist["health"].get("google", {}).get("broken", False)
     hist["health"]["google"] = {**health, "at": datetime.now(timezone.utc).isoformat(timespec="minutes")}
     if health["broken"] and not was:
+        if health.get("blocked") or health.get("empty", 0) > health.get("failed", 0):
+            return ["⚠️ Flight scanner: Google Flights is not serving this machine "
+                    f"({health.get('ok', 0)} of {health['requests']} searches answered; "
+                    f"{health['last_error'][:120]}). Google blocks most cloud servers, GitHub's "
+                    "included. Fix: add the free TRAVELPAYOUTS_TOKEN secret (fare cache, works "
+                    "from GitHub), or run the scanner on your own computer."]
         return ["⚠️ Flight scanner: Google Flights stopped answering "
                 f"({health['failed']} of {health['requests']} requests failed: {health['last_error']}). "
-                "Google may have blocked the runner or changed its page; try "
+                "Google may have changed its page; try "
                 "`pip install -U fast-flights`. Fare-cache prices still work if you have a token."]
     if was and not health["broken"] and health["ok"]:
         return ["✅ Flight scanner: Google Flights works again."]
@@ -166,6 +204,24 @@ def _stops(f) -> str:
     return "direct" if not (f.transfers_out or f.transfers_back) else f"{f.transfers_out}/{f.transfers_back} stops"
 
 
+def solo(party: dict) -> bool:
+    return party.get("adults", 1) + party.get("children", 0) + party.get("infants", 0) == 1
+
+
+def price_text(t: Trip, party: dict) -> str:
+    if solo(party):
+        return f"RM {t.family_total:,.0f} per person, return"
+    return f"RM {t.family_total:,.0f} for the family"
+
+
+def leave_text(t: Trip) -> str:
+    if not t.leave and not t.weekends:
+        return ""
+    from .leave import label
+    return label({"days": (t.fare.ret - t.fare.depart).days + 1, "leave": t.leave,
+                  "weekends": t.weekends, "holidays": t.holidays})
+
+
 def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) -> str:
     t, f, v = d.trip, d.trip.fare, d.verdict
     b = v.baseline
@@ -173,12 +229,14 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
             {"BUY NOW": "🔥 BUY NOW: promotion price", "BUY": "✅ BUY: cheap and worth it",
              "BUY SOON": "🟡 BUY SOON"}.get(v.action, v.action))
     lines = [
-        f"{head}",
+        f"{head}" + (" — act within hours" if d.error_fare else ""),
         f"✈️ {f.origin} → {t.city}, {t.country}",
         f"{f.depart:%a %d %b} – {f.ret:%a %d %b %Y} ({f.nights} nights)",
+        *([f"🗓️ {leave_text(t)}"] if leave_text(t) else []),
         f"{' / '.join(f.extra.get('airline_names') or [f.airline])}"
         f"{' (budget)' if t.budget_airline else ''}, {_stops(f)}",
-        f"💰 Family total RM {t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)",
+        (f"💰 RM {t.family_total:,.0f} per person, return, {_stops(f)}" if solo(party) else
+         f"💰 Family total RM {t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)"),
     ]
     if b:
         lines.append(f"📊 Normal RM {b.median:,.0f} · cheap under RM {cheap_under(b, rules):,.0f} · "
@@ -187,17 +245,26 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
             lines.append(f"   You save about RM {v.saving:,.0f}")
     if t.extras_part:
         lines.append(f"   includes RM {t.extras_part:,.0f} for bags, meals, seats")
+    if t.pax > 1:
+        lines.append(f"   fare alone: RM {t.fare_part / max(1, t.pax):,.0f} per person, return")
     if t.transfer_part:
         lines.append(f"   includes RM {t.transfer_part:,.0f} to get to Singapore")
+    if t.hotel_part:
+        lines.append(f"🏨 Whole trip ≈ RM {t.trip_total:,.0f} (≈ RM {t.per_day:,.0f}/day) with "
+                     f"hotel ~RM {t.hotel_part:,.0f} and spending ~RM {t.daily_part:,.0f} (estimates)")
     lines.append(f"☀️ Weather comfort {t.comfort}/100"
                  + (f" · {', '.join(t.weather_notes)}" if t.weather_notes else ""))
+    for n in t.notes:
+        lines.append(f"ℹ️ {n}")
     lines.append("Why: " + "; ".join(v.reasons))
     lines.append(f"Check: {gf_link}")
     if f.link and f.source != "google":
         lines.append(f"Fare: {f.link}")
-    lines.append(("Mistake fares get cancelled or fixed fast: confirm and book quickly, "
-                  "before paying for hotels." if d.error_fare else
-                  "Confirm the price for the whole family before booking."))
+    lines.append(("Mistake fares get fixed within hours. Book on the airline's own site if it "
+                  "shows the same price, pay by credit card, and don't book hotels or other "
+                  "non-refundable things until the ticket is issued and a few days have passed: "
+                  "airlines sometimes cancel them." if d.error_fare else
+                  "Confirm the price before booking."))
     return "\n".join(lines)
 
 
@@ -209,7 +276,7 @@ def format_promo(p, party: dict, gf_link: str) -> str:
         f"🔥 Promotion spotted: {p.airline}",
         f"{len(p.routes)} routes/months about {p.avg_discount:.0%} under normal: {routes}",
         f"Best: {t.fare.origin} → {t.city} {t.fare.depart:%d %b}–{t.fare.ret:%d %b %Y}, "
-        f"RM {t.family_total:,.0f} for the family",
+        + price_text(t, party),
         "Sales often last only a few days.",
         f"Check: {gf_link}",
     ])
@@ -217,7 +284,9 @@ def format_promo(p, party: dict, gf_link: str) -> str:
 
 def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
     """Weekly summary: best trip per city, buy/wait, and the price trend."""
-    lines = ["🗓️ Weekly flight digest (comfortable months only)"]
+    windows = travel_windows(cfg)
+    lines = ["🗓️ Weekly flight digest (direct, comfortable months"
+             + (", school holidays only)" if windows else ")")]
     week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
     # cheapest trip per city that is worth taking (comfortable, not busy,
     # direct); a city with none shows its cheapest trip and why it is skipped
@@ -231,30 +300,81 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
         if old:
             diff = t.family_total - old[-1]
             trend = f" ({'▲' if diff > 0 else '▼'} RM {abs(diff):,.0f} vs last week)" if abs(diff) >= 50 else " (flat)"
-        lines.append(f"• {city}: RM {t.family_total:,.0f} from {t.fare.origin}, "
-                     f"{t.fare.depart:%d %b}–{t.fare.ret:%d %b}{trend} → {v.action if v else '?'}")
+        whole = f", trip ≈ RM {t.trip_total:,.0f}" if t.hotel_part else ""
+        lv = f", {t.leave} days leave" if t.leave else ""
+        what = (f"RM {t.family_total:,.0f} pp" if solo(cfg["party"]) else
+                f"flights RM {t.family_total:,.0f}")
+        lines.append(f"• {city}: {what} from {t.fare.origin}, "
+                     f"{t.fare.depart:%a %d %b}–{t.fare.ret:%a %d %b}{lv}{trend}{whole} → {v.action if v else '?'}")
+    if trips and cfg.get("weights", {}).get("mode") == "price":
+        top = trips[0]
+        lines.append(f"⭐ Top pick: {top.fare.origin} → {top.city} {top.fare.depart:%a %d %b}–"
+                     f"{top.fare.ret:%a %d %b}, {price_text(top, cfg['party'])}"
+                     + (f" ({leave_text(top)})" if leave_text(top) else "")
+                     + ". Tip: open it in Google Flights and switch on 'Track prices'.")
+    elif trips:
+        top = trips[0]   # best value overall
+        lines.append(f"⭐ Best value: {top.fare.origin} → {top.city} {top.fare.depart:%d %b}–"
+                     f"{top.fare.ret:%d %b} (≈ RM {top.per_day:,.0f} per holiday day, all-in). "
+                     "Tip: open it in Google Flights and switch on 'Track prices' for a second "
+                     "pair of eyes.")
     for s in sale_seasons(cfg):
         lines.append(f"🛍️ Sale season: {s['name']}. {s.get('note', '')}")
-    lines.append("BUY = cheap and comfortable; WAIT = normal price, hold for a promotion.")
+    lines.append("BUY = cheap and comfortable; WAIT = normal price, hold for a promotion. "
+                 "Full report attached.")
     return "\n".join(lines)
 
 
-def send(messages: list[str], session=None) -> str:
+@dataclass
+class Msg:
+    """A Telegram message with optional link buttons under it."""
+    text: str
+    buttons: list = field(default_factory=list)   # [(label, url), ...]
+
+    def __str__(self) -> str:
+        return self.text
+
+
+def _creds():
     token = os.environ.get("FLIGHT_TELEGRAM_BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN")
     chat = os.environ.get("FLIGHT_TELEGRAM_CHAT_ID") or os.environ.get("TELEGRAM_CHAT_ID")
+    return token, chat
+
+
+def send(messages: list, session=None) -> str:
+    token, chat = _creds()
     if not messages:
         return "nothing to send"
     if not token or not chat:
         for m in messages:
-            print("\n" + m)
+            print("\n" + str(m))
         return "printed (Telegram not set up)"
     if session is None:
         import requests
         session = requests
     for m in messages:
-        r = session.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                         json={"chat_id": chat, "text": m, "disable_web_page_preview": True},
-                         timeout=20)
+        body = {"chat_id": chat, "text": str(m)[:4000], "disable_web_page_preview": True}
+        buttons = [(lbl, url) for lbl, url in getattr(m, "buttons", []) if url and len(url) < 2000]
+        if buttons:
+            body["reply_markup"] = {"inline_keyboard": [[{"text": lbl, "url": url}] for lbl, url in buttons]}
+        r = session.post(f"https://api.telegram.org/bot{token}/sendMessage", json=body, timeout=20)
         if not r.ok:
             raise RuntimeError(f"Telegram refused the message: {r.status_code} {r.text[:200]}")
     return f"sent {len(messages)} to Telegram"
+
+
+def send_document(path, caption: str, session=None) -> str:
+    """Attach a file (the HTML report) so it opens on the phone."""
+    token, chat = _creds()
+    if not token or not chat:
+        return "report not sent (Telegram not set up)"
+    if session is None:
+        import requests
+        session = requests
+    with open(path, "rb") as fh:
+        r = session.post(f"https://api.telegram.org/bot{token}/sendDocument",
+                         data={"chat_id": chat, "caption": caption[:1000]},
+                         files={"document": ("flight-report.html", fh, "text/html")}, timeout=60)
+    if not r.ok:
+        raise RuntimeError(f"Telegram refused the report: {r.status_code} {r.text[:200]}")
+    return "report sent"
