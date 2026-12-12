@@ -1,23 +1,123 @@
 {
  "alerted": {},
  "alerted_routes": {},
- "best_dates": {},
+ "best_dates": {
+  "KUL-FUK-2027-04": [
+   {
+    "airline": "JL",
+    "at": "2026-12-12T03:08+00:00",
+    "depart": "2027-04-25",
+    "ret": "2027-05-04",
+    "total": 3832
+   },
+   {
+    "airline": "MH",
+    "at": "2026-12-12T03:08+00:00",
+    "depart": "2027-04-08",
+    "ret": "2027-04-17",
+    "total": 4531
+   },
+   {
+    "airline": "MH",
+    "at": "2026-12-12T03:08+00:00",
+    "depart": "2027-04-10",
+    "ret": "2027-04-20",
+    "total": 4730
+   }
+  ],
+  "KUL-FUK-2027-05": [
+   {
+    "airline": "MH",
+    "at": "2026-12-12T03:08+00:00",
+    "depart": "2027-05-07",
+    "ret": "2027-05-17",
+    "total": 4114
+   },
+   {
+    "airline": "JL",
+    "at": "2026-12-12T03:08+00:00",
+    "depart": "2027-05-08",
+    "ret": "2027-05-18",
+    "total": 4321
+   },
+   {
+    "airline": "MH",
+    "at": "2026-12-12T03:08+00:00",
+    "depart": "2027-05-03",
+    "ret": "2027-05-11",
+    "total": 4445
+   }
+  ],
+  "SIN-OSA-2027-10": [
+   {
+    "airline": "SQ",
+    "at": "2026-12-12T03:08+00:00",
+    "depart": "2027-10-26",
+    "ret": "2027-11-03",
+    "total": 2937
+   }
+  ]
+ },
  "bootstrap": {},
  "checked": {},
+ "feeds_known": [
+  "Secret Flying",
+  "Fly4free"
+ ],
+ "feeds_seen": {
+  "https://www.secretflying.com/posts/almaty-kazakhstan-to-paris-france-for-only-361-usd-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/chicago-to-san-juan-puerto-rico-for-only-116-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/crazy-hot-chicago-to-san-juan-puerto-rico-for-only-69-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/error-fare-business-class-from-cairo-egypt-to-jakarta-indonesia-for-only-891-usd-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/error-fare-new-york-to-auckland-new-zealand-for-only-276-one-way/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/istanbul-turkey-to-seoul-south-korea-for-only-e134-one-way/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/melbourne-australia-singapore-544-aud-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/miami-to-baltimore-vice-versa-for-only-19-one-way/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/orlando-florida-to-cartagena-colombia-for-only-59-one-way-or-169-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/seoul-south-korea-to-angeles-philippines-for-only-184-usd-roundtrip/": "2026-12-12T03:08+00:00"
+ },
  "health": {
   "google": {
-   "at": "2026-12-12T02:39+00:00",
+   "at": "2026-12-12T03:08+00:00",
    "blocked": true,
    "broken": true,
-   "empty": 33,
-   "failed": 21,
+   "empty": 6,
+   "failed": 5,
    "last_error": "GoogleBlocked: Google showed its bot check ('Verifying...') instead of results",
-   "ok": 6,
-   "requests": 60,
-   "seconds": 13
+   "ok": 11,
+   "requests": 22,
+   "seconds": 7
   }
  },
  "insights": {},
  "promos": {},
- "routes": {}
+ "routes": {
+  "KUL-FUK-2027-04": {
+   "all_time_low": 3832,
+   "samples": [
+    [
+     "2026-12-12T03:08+00:00",
+     3832
+    ]
+   ]
+  },
+  "KUL-FUK-2027-05": {
+   "all_time_low": 4114,
+   "samples": [
+    [
+     "2026-12-12T03:08+00:00",
+     4114
+    ]
+   ]
+  },
+  "SIN-OSA-2027-10": {
+   "all_time_low": 2937,
+   "samples": [
+    [
+     "2026-12-12T03:08+00:00",
+     2937
+    ]
+   ]
+  }
+ }
 }
