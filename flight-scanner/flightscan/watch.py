@@ -156,9 +156,15 @@ def health_messages(hist: dict, health: dict | None) -> list[str]:
     was = hist["health"].get("google", {}).get("broken", False)
     hist["health"]["google"] = {**health, "at": datetime.now(timezone.utc).isoformat(timespec="minutes")}
     if health["broken"] and not was:
+        if health.get("blocked") or health.get("empty", 0) > health.get("failed", 0):
+            return ["⚠️ Flight scanner: Google Flights is not serving this machine "
+                    f"({health.get('ok', 0)} of {health['requests']} searches answered; "
+                    f"{health['last_error'][:120]}). Google blocks most cloud servers, GitHub's "
+                    "included. Fix: add the free TRAVELPAYOUTS_TOKEN secret (fare cache, works "
+                    "from GitHub), or run the scanner on your own computer."]
         return ["⚠️ Flight scanner: Google Flights stopped answering "
                 f"({health['failed']} of {health['requests']} requests failed: {health['last_error']}). "
-                "Google may have blocked the runner or changed its page; try "
+                "Google may have changed its page; try "
                 "`pip install -U fast-flights`. Fare-cache prices still work if you have a token."]
     if was and not health["broken"] and health["ok"]:
         return ["✅ Flight scanner: Google Flights works again."]

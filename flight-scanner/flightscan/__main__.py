@@ -158,6 +158,8 @@ def fetch_fares(args, cfg) -> dict | None:
                 rk = f"{origin}-{code}-{dep:%Y-%m}"
                 checked[rk] = checked.get(rk, 0) + len(got)
         name, health = "google", g.health.to_dict()
+        if g.health.broken:
+            checked = {}    # a blocked run says nothing about which routes have flights
         _google_summary(g)
         return {"fares": fares, "months": months, "provider": name, "health": health,
                 "checked": checked}

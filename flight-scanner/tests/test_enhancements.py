@@ -464,3 +464,71 @@ def test_scan_follows_the_plan_and_reports_checks(cfg, tmp_path, monkeypatch):
     d = json.loads(out.read_text())
     assert 0 < len(calls) <= cfg["google"]["max_requests_per_run"]
     assert d["checked"] and all(v == 0 for v in d["checked"].values())
+
+
+# ------------------------------------------------- Google blocking the runner
+
+def test_bot_check_stops_the_run_and_is_reported(cfg):
+    from flightscan.providers import GoogleBlocked, GoogleFlightsProvider
+    from flightscan.watch import health_messages
+    calls = []
+
+    def fetch(p):
+        calls.append(p)
+        raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
+    g = GoogleFlightsProvider(cfg, fetch=fetch, sleep=lambda s: None, slot=1)
+    for dest in ("TYO", "OSA", "SEL", "PUS", "CJU", "TPE"):
+        g.search("KUL", dest, "2027-10", 0)
+    assert len(calls) == 3 and g.gave_up and g.health.broken
+    msg = health_messages({"health": {}}, g.health.to_dict())[0]
+    assert "not serving" in msg and "TRAVELPAYOUTS_TOKEN" in msg
+
+
+def test_mostly_no_flights_counts_as_broken():
+    from flightscan.providers import Health
+    h = Health()
+    h.requests, h.ok, h.empty, h.failed = 60, 1, 43, 16      # the real run on GitHub
+    assert h.broken
+    h.ok, h.empty, h.failed = 30, 28, 2
+    assert not h.broken
+
+
+def test_verifying_page_raises_blocked(monkeypatch):
+    pytest.importorskip("fast_flights")
+    import primp
+    from flightscan.providers import GoogleBlocked, _default_fetch
+
+    class FakeClient:
+        def __init__(self, **kw):
+            pass
+
+        def get(self, url, params=None):
+            class R:
+                status_code = 200
+                text = "<html><head><title>Verifying...</title></head></html>"
+            return R()
+    monkeypatch.setattr(primp, "Client", FakeClient)
+    with pytest.raises(GoogleBlocked):
+        _default_fetch({"origin": "KUL", "airport": "TPE", "depart": "2027-12-06",
+                        "ret": "2027-12-14", "adults": 2, "children": 2, "infants": 0,
+                        "max_stops": 0, "hours": {}, "timeout": 7})
+
+
+def test_blocked_run_does_not_mark_routes_empty(cfg, tmp_path, monkeypatch):
+    import json
+    import flightscan.__main__ as m
+    from flightscan.providers import GoogleFlightsProvider
+
+    class G(GoogleFlightsProvider):
+        def __init__(self, cfg, **kw):
+            def fetch(p):
+                raise type("FlightsNotFound", (Exception,), {})("no flights found; received error")
+            super().__init__(cfg, fetch=fetch, sleep=lambda s: None, slot=1, **kw)
+    monkeypatch.setattr(m, "GoogleFlightsProvider", G)
+    monkeypatch.setattr(m, "_google_available", lambda: True)
+    monkeypatch.delenv("TRAVELPAYOUTS_TOKEN", raising=False)
+    out = tmp_path / "f.json"
+    m.main(["scan", "--source", "google", "--save", str(out), "--no-report",
+            "--history", str(tmp_path / "h.json")])
+    d = json.loads(out.read_text())
+    assert d["health"]["broken"] and d["checked"] == {}

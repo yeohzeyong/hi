@@ -187,16 +187,20 @@ class Health:
         self.requests = self.ok = self.empty = self.failed = 0
         self.last_error = ""
         self.seconds = 0.0       # time spent waiting for Google
+        self.blocked = False     # Google showed a bot check
 
     @property
     def broken(self) -> bool:
-        return self.requests >= 5 and self.ok == 0 and self.failed > self.empty
+        # Blocked machines also get "no flights" pages for routes that are
+        # flown every day, so mostly-empty answers count as broken too.
+        return self.blocked or (self.requests >= 10 and self.ok < 0.1 * self.requests) \
+            or (self.requests >= 5 and self.ok == 0 and self.failed > self.empty)
 
     def to_dict(self) -> dict:
         return {"requests": self.requests, "ok": self.ok, "empty": self.empty,
                 "failed": self.failed, "last_error": self.last_error[:200],
                 "seconds": round(self.seconds),
-                "broken": self.broken}
+                "blocked": self.blocked, "broken": self.broken}
 
 
 def _default_fetch(params: dict):
@@ -222,12 +226,18 @@ def _default_fetch(params: dict):
                     cookie_store=True, timeout=params.get("timeout", 25))
     res = client.get("https://www.google.com/travel/flights", params=q.params())
     if res.status_code == 429:
-        raise RuntimeError("Google rate limit (HTTP 429)")
+        raise GoogleBlocked("Google rate limit (HTTP 429)")
+    if "<title>Verifying" in (res.text or "")[:5000]:
+        raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
     return parse(res.text), q.url()
 
 
 class NoFlights(Exception):
     pass
+
+
+class GoogleBlocked(RuntimeError):
+    """Google answered with a bot check: it is not serving this machine."""
 
 
 class GoogleFlightsProvider:
@@ -326,6 +336,11 @@ class GoogleFlightsProvider:
                 return []
             self.health.failed += 1
             self.health.last_error = f"{type(e).__name__}: {e}"
+            if isinstance(e, GoogleBlocked) or type(e).__name__ == "GoogleBlocked":
+                self.health.blocked = True
+            if self.health.blocked and self.health.ok == 0 and self.health.failed >= 3:
+                self.gave_up = True   # a bot check does not lift within one run
+                return []
             self._fails_in_row += 1
             if self._fails_in_row >= 5:
                 # Blocked or page changed: stop for this run. The next run, 6

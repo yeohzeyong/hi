@@ -180,6 +180,24 @@ promotions by itself (one airline cheap on many routes at once).
 
 ## Where prices come from
 
+> **Tested on GitHub on 12 Dec 2026: Google Flights blocks GitHub's servers.**
+> It shows a bot check ("Verifying...") or a page with no flights, even for
+> the simplest search. So on GitHub you need the free **Travelpayouts token**
+> (an official API that works from anywhere). Scraping Google Flights works
+> from a home connection: run the scanner on your own computer to use it.
+> When Google is blocked the scanner stops after 3 searches and messages you
+> once. Check any time with **Actions → Flight scanner → Run workflow →
+> probe**.
+
+| Where it runs | Best setup |
+|---|---|
+| GitHub Actions (automatic, PC off) | `TRAVELPAYOUTS_TOKEN` (whole-month fares in one request) + optional `SERPAPI_KEY` (Google's verdict and live check of the top picks) |
+| Your own computer (`watch --every 360`) | Google Flights works; with the token as well, you get the full funnel |
+
+Skyscanner was considered: its API and MCP server are only for approved
+business partners (application to its partnerships team), so they are not
+an option for a personal scanner.
+
 | Source | What | Key needed |
 |---|---|---|
 | **Google Flights** via [fast-flights](https://github.com/AWeirdDev/flights) | Live prices for your exact party (children priced properly), direct only, self-transfer itineraries hidden | none |
