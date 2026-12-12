@@ -156,23 +156,18 @@ trip:
   weekdays: 7
   max_leave_days: 7
 
-# Public holidays where you work (Kuala Lumpur), weekdays only matter.
-# Islamic and Hindu festival dates follow the moon and can move by a day:
-# check Nuzul Al-Quran, Hari Raya, Hari Raya Haji and Deepavali nearer the time.
+# Public holidays (Singapore, MOM 2027 list). Only weekdays matter: a
+# holiday on a Saturday (Labour Day 1 May, Christmas 25 Dec 2027) gives no
+# extra day off. Festival dates follow the moon: check MOM's list nearer the time.
 public_holidays:
   - {date: 2026-12-25, name: Christmas}
-  - {date: 2027-01-01, name: New Year}
-  - {date: 2027-01-22, name: Thaipusam}
-  - {date: 2027-02-01, name: Federal Territory Day}
-  - {date: 2027-02-08, name: Chinese New Year (replacement)}
-  - {date: 2027-02-24, name: Nuzul Al-Quran}
-  - {date: 2027-03-10, name: Hari Raya Aidilfitri}
-  - {date: 2027-03-11, name: Hari Raya Aidilfitri}
+  - {date: 2027-01-01, name: New Year's Day}
+  - {date: 2027-02-08, name: Chinese New Year (observed)}
+  - {date: 2027-03-10, name: Hari Raya Puasa}
+  - {date: 2027-03-26, name: Good Friday}
   - {date: 2027-05-17, name: Hari Raya Haji}
-  - {date: 2027-05-20, name: Wesak Day}
-  - {date: 2027-06-07, name: Agong's Birthday}
-  - {date: 2027-08-31, name: Merdeka Day}
-  - {date: 2027-09-16, name: Malaysia Day}
+  - {date: 2027-05-20, name: Vesak Day}
+  - {date: 2027-08-09, name: National Day}
   - {date: 2027-10-28, name: Deepavali}
 
 # Busy periods: fares go up and places are crowded. Any trip that overlaps one

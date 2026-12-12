@@ -565,11 +565,12 @@ def test_family_shares_checked_bags(family_cfg):
 def test_leave_rules(cfg):
     from flightscan import leave
     hol = leave.holidays(cfg)
-    # Sat 16 Jan -> Tue 26 Jan 2027: 11 days, both weekends, Thaipusam (Fri 22) saves a day
-    d = leave.describe(date(2027, 1, 16), date(2027, 1, 26), cfg, hol)
-    assert d == {"days": 11, "leave": 6, "weekends": 2, "holidays": ["Thaipusam"]}
-    assert leave.fits(date(2027, 1, 16), date(2027, 1, 26), cfg, hol)
-    assert leave.fits(date(2027, 1, 16), date(2027, 1, 27), cfg, hol)        # holiday buys a day
+    # Sat 20 Mar -> Tue 30 Mar 2027: 11 days, both weekends, Good Friday (26th) saves a day
+    d = leave.describe(date(2027, 3, 20), date(2027, 3, 30), cfg, hol)
+    assert d == {"days": 11, "leave": 6, "weekends": 2, "holidays": ["Good Friday"]}
+    assert leave.fits(date(2027, 3, 20), date(2027, 3, 30), cfg, hol)
+    assert leave.fits(date(2027, 3, 20), date(2027, 3, 31), cfg, hol)        # holiday buys a day
+    assert leave.describe(date(2027, 4, 24), date(2027, 5, 4), cfg, hol)["holidays"] == []  # Labour Day is a Sat
     assert not leave.fits(date(2027, 3, 1), date(2027, 3, 5), cfg, hol)      # too short
     assert not leave.fits(date(2027, 4, 5), date(2027, 4, 20), cfg, hol)     # too much leave
 
@@ -587,7 +588,7 @@ def test_price_ranking_prefers_weekends_and_holidays_when_close(cfg):
     a = build_trip(_fare(depart=date(2027, 1, 18), ret=date(2027, 1, 26), price_per_adult=600),
                    _dest(cfg, "TPE"), cfg)                     # Mon -> Tue, 1 weekend
     b = build_trip(_fare(depart=date(2027, 1, 16), ret=date(2027, 1, 26), price_per_adult=630),
-                   _dest(cfg, "TPE"), cfg)                     # both weekends + Thaipusam
+                   _dest(cfg, "TPE"), cfg)                     # both weekends
     c = build_trip(_fare(depart=date(2027, 1, 9), ret=date(2027, 1, 19), price_per_adult=700),
                    _dest(cfg, "TPE"), cfg)                     # both weekends but RM 100 more
     for t in (a, b, c):
@@ -606,7 +607,7 @@ def test_bad_weather_sinks_even_if_cheapest(cfg):
 
 def test_per_person_alert(cfg):
     from flightscan.watch import Deal
-    t = build_trip(_fare(depart=date(2027, 1, 16), ret=date(2027, 1, 26), price_per_adult=630,
+    t = build_trip(_fare(depart=date(2027, 3, 20), ret=date(2027, 3, 30), price_per_adult=630,
                          airline="D7"), _dest(cfg, "TPE"), cfg)
     t.comfort = 90
     assert t.family_total == 630 and t.extras_part == 0        # ticket only, one adult
@@ -614,7 +615,7 @@ def test_per_person_alert(cfg):
     v = verdict(t, b, RULES, date(2027, 1, 1))
     text = format_alert(Deal(t, v), cfg["party"], "https://example.test", cfg.get("alerts"))
     assert "RM 630 per person, return, direct" in text
-    assert "6 days of leave, both weekends, 🎉 Thaipusam" in text
+    assert "6 days of leave, both weekends, 🎉 Good Friday" in text
     assert "family" not in text.lower()
 
 

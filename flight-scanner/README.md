@@ -14,7 +14,7 @@ Busan, Jeju, **Taipei (TPE) and Kaohsiung (KHH)**.
 |---|---|
 | Price = one adult, return, direct, ticket only (no bags, no hotel) | `party`, `search.max_transfers: 0` |
 | Good weather only: months that are too cold, too hot or rainy are never searched | `search.min_weather_score` |
-| Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
+| Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays (Singapore) need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
 | Cheapest first. Trips within RM 50 of each other: both weekends first, then a public holiday inside, then better weather | `weights.mode: price`, `weights.prefer_within` |
 | Alert only when the price is cheap for that route and month (or a promotion / mistake fare) | `alerts` |
 
@@ -29,8 +29,8 @@ Example message:
 ```
 🔥 BUY NOW: promotion price
 ✈️ KUL → Taipei, Taiwan
-Sat 16 Jan – Tue 26 Jan 2027 (10 nights)
-🗓️ 11 days, 6 days of leave, both weekends, 🎉 Thaipusam
+Sat 20 Mar – Tue 30 Mar 2027 (10 nights)
+🗓️ 11 days, 6 days of leave, both weekends, 🎉 Good Friday
 AirAsia X (budget), direct
 💰 RM 630 per person, return, direct
 📊 Normal RM 1,090 · cheap under RM 960 · promo under RM 820
