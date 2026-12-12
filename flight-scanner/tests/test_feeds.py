@@ -78,3 +78,19 @@ def test_atom_feed():
     ps = feeds.parse(xml, "atom")
     assert ps[0].link == "https://a/1" and ps[0].published.year == 2026
     assert feeds.matches(ps[0], CFG)
+
+
+def test_web_page_fallback_records_first_then_alerts_new():
+    page = ('<html><a href="/posts/kl-tokyo-199/">Kuala Lumpur, Malaysia to Tokyo, Japan for only $199 '
+            'USD roundtrip</a><a href="/about/">About us</a>'
+            '<a href="/posts/sin-bali/">Singapore to Bali, Indonesia for only $90</a></html>')
+    ps = feeds.parse_html(page, "SF", "https://www.secretflying.com/feed/")
+    assert [p.link for p in ps] == ["https://www.secretflying.com/posts/kl-tokyo-199/",
+                                    "https://www.secretflying.com/posts/sin-bali/"]
+    cfg = dict(CFG, deal_feeds={"feeds": [{"name": "SF", "url": "https://www.secretflying.com/feed/"}]})
+    hist = {}
+    assert feeds.check(hist, cfg, now=NOW, fetch=lambda u: page) == []      # first read: old news
+    page2 = page.replace("<html>", '<html><a href="/posts/sin-osaka/">ERROR FARE: Singapore to '
+                                   'Osaka, Japan for only $120 roundtrip</a>')
+    got = feeds.check(hist, cfg, now=NOW, fetch=lambda u: page2)
+    assert [p.title[:10] for p in got] == ["ERROR FARE"] and got[0].mistake

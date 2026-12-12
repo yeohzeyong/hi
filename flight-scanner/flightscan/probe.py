@@ -81,7 +81,8 @@ def _probe_feeds() -> None:
     print("Deal feeds:")
     for f in (cfg.get("deal_feeds") or {}).get("feeds") or feeds.DEFAULT_FEEDS:
         try:
-            posts = feeds.parse(feeds._fetch(f["url"]), f["name"])
+            body = feeds._fetch(f["url"])
+            posts = feeds.parse(body, f["name"]) or feeds.parse_html(body, f["name"], f["url"])
         except Exception as e:  # noqa: BLE001
             print(f"- {f['name']}: {type(e).__name__}: {str(e)[:100]}")
             continue
@@ -90,15 +91,3 @@ def _probe_feeds() -> None:
         print(f"- {f['name']}: {len(posts)} posts, newest {newest}, {len(hits)} for you")
         for p in posts[:5]:
             print(f"    {'*' if p in hits else ' '} {p.title[:110]}")
-    # Raw answers, to see bot checks and find working feed addresses.
-    import requests
-    for url in ["https://www.secretflying.com/feed/", "https://www.secretflying.com/posts/feed/",
-                "https://www.secretflying.com/asia-deals/feed/", "https://secretflying.com/feed/",
-                "https://www.secretflying.com/feed/?type=rss2"]:
-        try:
-            r = requests.get(url, timeout=15, headers={"User-Agent": feeds.UA})
-            body = re.sub(r"\s+", " ", r.text[:300])
-            print(f"- {url}: HTTP {r.status_code}, {r.headers.get('content-type')}, "
-                  f"{len(r.text)} bytes, {len(feeds.parse(r.text, 'x'))} posts · {body[:160]!r}")
-        except Exception as e:  # noqa: BLE001
-            print(f"- {url}: {type(e).__name__}: {str(e)[:100]}")

@@ -83,6 +83,26 @@ def parse(xml: str, feed: str) -> list[Post]:
     return posts
 
 
+def parse_html(html: str, feed: str, base: str = "") -> list[Post]:
+    """A deal site's web page, when its feed is switched off (Secret Flying
+    serves its home page at /feed/). Takes links whose text reads like a deal
+    title ("X to Y for ..."). No dates on these, so see check()."""
+    from html import unescape
+    from urllib.parse import urljoin
+    posts, seen = [], set()
+    for href, inner in re.findall(r'<a\s[^>]*href="([^"#]+)"[^>]*>(.*?)</a>', html, re.S | re.I):
+        title = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", inner))).strip()
+        if not (15 <= len(title) <= 200) or not re.search(r"\sto\s", title):
+            continue
+        if not re.search(r"\d", title):          # deal titles carry a price
+            continue
+        link = urljoin(base, unescape(href))
+        if link not in seen:
+            seen.add(link)
+            posts.append(Post(feed, title, link, None))
+    return posts
+
+
 def _words(cfg: dict) -> tuple[list[str], list[str]]:
     """What counts as 'from me' and 'to where I want to go'."""
     origins = []
@@ -148,13 +168,21 @@ def check(hist: dict, cfg: dict, now: datetime | None = None, fetch=None) -> lis
     new = []
     for f in opts.get("feeds") or DEFAULT_FEEDS:
         try:
-            posts = parse(fetch(f["url"]), f["name"])
+            body = fetch(f["url"])
+            posts = parse(body, f["name"]) or parse_html(body, f["name"], f["url"])
         except Exception as e:  # noqa: BLE001 - a dead feed must not stop the run
             print(f"  deal feed {f['name']}: {type(e).__name__}: {str(e)[:80]}")
             continue
         print(f"  deal feed {f['name']}: {len(posts)} posts")
+        known = hist.setdefault("feeds_known", [])
+        first = f["name"] not in known       # undated posts on a first read are old news
+        if posts and first:
+            known.append(f["name"])
         for p in posts:
             if p.link in seen or (p.published and p.published < now - max_age):
+                continue
+            if p.published is None and first:
+                seen[p.link] = now.isoformat(timespec="minutes")
                 continue
             if not matches(p, cfg):
                 continue
