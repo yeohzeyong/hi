@@ -418,7 +418,12 @@ def main(argv=None) -> int:
     sb.add_argument("--history")
     sb.add_argument("--demo", action="store_true", help="use the demo history file")
 
+    sub.add_parser("probe", help="check what Google Flights answers from this machine")
+
     args = p.parse_args(argv)
+    if args.cmd == "probe":
+        from .probe import run as probe
+        return probe()
     cfg = load_config(Path(args.config))
     return {"scan": cmd_scan, "seasons": cmd_seasons, "watch": cmd_watch,
             "baseline": cmd_baseline}[args.cmd](args, cfg)

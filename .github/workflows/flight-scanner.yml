@@ -24,6 +24,10 @@ on:
         description: "Also send the weekly digest"
         type: boolean
         default: false
+      probe:
+        description: "Only test what Google Flights answers (no alerts, nothing saved)"
+        type: boolean
+        default: false
 
 env:
   PYTHONUNBUFFERED: "1"      # show progress in the log as it happens
@@ -33,7 +37,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  probe:
+    if: ${{ inputs.probe }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: flight-scanner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: flight-scanner/requirements-scan.txt
+      - run: pip install -q --disable-pip-version-check -r requirements-scan.txt
+      - run: python -m flightscan probe
+
   scan:
+    if: ${{ !inputs.probe }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
