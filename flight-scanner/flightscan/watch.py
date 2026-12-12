@@ -30,7 +30,7 @@ from .baseline import (Verdict, baseline_for, cheap_under, detect_promos, month_
 from . import insights
 from .scoring import Trip, travel_windows
 
-KEEP_SAMPLES = 240  # per route-month: about 2 months of scans every 6 hours
+KEEP_SAMPLES = 720  # per route-month: about 2 months of scans every 2 hours
 
 
 @dataclass
@@ -80,6 +80,22 @@ def judge(trips: list[Trip], hist: dict, cfg: dict) -> dict:
     return bases
 
 
+def snapshot_medians(trips: list[Trip], min_fares: int = 8) -> dict[str, float]:
+    """Median price of each route-month in this scan, where the scan has
+    enough different dates (the fare cache returns a whole month)."""
+    by: dict[str, dict] = {}
+    for t in trips:
+        by.setdefault(t.route_key, {})
+        k = (t.fare.depart, t.fare.ret)
+        by[t.route_key][k] = min(t.family_total, by[t.route_key].get(k, t.family_total))
+    out = {}
+    for rk, prices in by.items():
+        vals = sorted(prices.values())
+        if len(vals) >= min_fares:
+            out[rk] = vals[len(vals) // 2]
+    return out
+
+
 def find_deals(trips: list[Trip], hist: dict, cfg: dict) -> list[Deal]:
     rules = cfg.get("alerts", {})
     budget = rules.get("budget_family_total")
@@ -87,15 +103,26 @@ def find_deals(trips: list[Trip], hist: dict, cfg: dict) -> list[Deal]:
     realert = rules.get("realert_drop", 0.05)
     min_comfort = rules.get("min_comfort", 75)
 
+    patient = rules.get("only_best", False)
+    snap = snapshot_medians(trips, rules.get("snapshot_min_fares", 8))
     deals: dict[str, Deal] = {}
     for t in sorted(trips, key=lambda t: t.family_total):
         v = getattr(t, "verdict", None)
         if v is None or t.comfort < min_comfort:
             continue
         b = v.baseline
-        error = bool(b and b.source != "guess" and t.family_total <= b.median * (1 - error_cut))
+        trusted = bool(b and b.source != "guess")
+        # A mistake fare: far under the normal price, judged by the history
+        # or, from the very first scan, by the other dates of the same month
+        error = bool((trusted and t.family_total <= b.median * (1 - error_cut))
+                     or (t.route_key in snap and t.family_total <= snap[t.route_key] * (1 - error_cut)))
         over_budget = bool(budget and t.family_total > budget)
-        if not (error or (v.buy and not over_budget)):
+        if patient:
+            # waiting for the best: promotion-level prices (vs real history) and mistake fares only
+            wanted = error or (v.action == "BUY NOW" and trusted and not over_budget)
+        else:
+            wanted = error or (v.buy and not over_budget)
+        if not wanted:
             continue
         last = hist["alerted"].get(trip_key(t))
         if last and t.family_total > last["total"] * (1 - realert):
@@ -202,7 +229,7 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
             {"BUY NOW": "🔥 BUY NOW: promotion price", "BUY": "✅ BUY: cheap and worth it",
              "BUY SOON": "🟡 BUY SOON"}.get(v.action, v.action))
     lines = [
-        f"{head}",
+        f"{head}" + (" — act within hours" if d.error_fare else ""),
         f"✈️ {f.origin} → {t.city}, {t.country}",
         f"{f.depart:%a %d %b} – {f.ret:%a %d %b %Y} ({f.nights} nights)",
         *([f"🗓️ {leave_text(t)}"] if leave_text(t) else []),
@@ -233,8 +260,10 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
     lines.append(f"Check: {gf_link}")
     if f.link and f.source != "google":
         lines.append(f"Fare: {f.link}")
-    lines.append(("Mistake fares get cancelled or fixed fast: confirm and book quickly, "
-                  "before paying for hotels." if d.error_fare else
+    lines.append(("Mistake fares get fixed within hours. Book on the airline's own site if it "
+                  "shows the same price, pay by credit card, and don't book hotels or other "
+                  "non-refundable things until the ticket is issued and a few days have passed: "
+                  "airlines sometimes cancel them." if d.error_fare else
                   "Confirm the price before booking."))
     return "\n".join(lines)
 

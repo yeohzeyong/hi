@@ -302,6 +302,10 @@ def watch_once(args, cfg) -> int:
         if d.trip.fare.link and d.trip.fare.source != "google":
             buttons.append(("💺 See the fare", d.trip.fare.link))
         msgs.append(Msg(format_alert(d, party, link, cfg.get("alerts")), buttons))
+    if scan["provider"] != "demo":                 # deal sites' mistake fares and sales
+        from . import feeds
+        for p in feeds.check(hist, cfg):
+            msgs.append(Msg(feeds.format_post(p), [("🔎 See the deal", p.link)]))
     if args.digest and trips:
         msgs.append(Msg(format_digest(trips, hist, cfg)))
     update_history(trips, hist, deals, promos)
@@ -317,7 +321,8 @@ def watch_once(args, cfg) -> int:
     status = send(msgs)
     if args.digest and trips:
         status += " · " + send_document(out, "Full flight report: weather, top trips, price baseline")
-    print(f"{len(trips)} trips checked · {len(deals)} buy alert(s) · {len(promos)} promotion(s): {status}")
+    print(f"{len(trips)} trips checked · {len(deals)} buy alert(s) · {len(promos)} promotion(s) · "
+          f"{len(msgs) - len(deals) - len(promos)} other message(s): {status}")
     print(f"Report: {out.resolve()}")
     return 0
 

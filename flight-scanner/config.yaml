@@ -203,13 +203,15 @@ alerts:
   min_convenience_buy: 50
   max_peak_penalty_buy: 14    # a busy period costing 15+ points (Golden Week, CNY...) rules out BUY
   # "Cheap": compared with the baseline for that origin, city and month
-  min_samples: 8              # scans before a route-month's own history is trusted (~2 days)
+  min_samples: 8              # scans before a route-month's own history is trusted (~16 h at one scan every 2 h)
   cheap_min_under: 0.10       # BUY: in the cheapest 25% seen AND 10%+ under normal
   promo_pct_min_under: 0.15   # BUY NOW: in the cheapest 10% seen AND 15%+ under normal...
   promo_min_under: 0.25       # ...or 25%+ under normal
   buy_soon_days: 60           # inside this, a fair price is worth taking
-  budget_family_total: 9000   # never alert above this (RM, whole family, all-in)...
+  only_best: true             # patient: alert only promotion-level prices and mistake fares
+  budget_family_total: 3000   # never alert above this (RM per person in per-person mode)...
   error_fare: 0.40            # ...unless it is 40%+ under normal: possible mistake fare
+  snapshot_min_fares: 8       # from the first scan: 40%+ under the other dates of that month
   # Promotions: one airline 20%+ under normal on 3+ routes/months in one scan
   promo_min_routes: 3
   promo_min_discount: 0.20
@@ -238,3 +240,14 @@ sale_calendar:
   - {name: NATAS Travel Fair (Singapore), months: [2, 3, 8, 9], note: "Usually Feb/Mar and Aug/Sept, check natas.travel."}
   - {name: 11.11 / 12.12 online sales, months: [11, 12], note: "Many airlines run one-day promos on these dates."}
   - {name: AirAsia / Scoot seat sales, months: [], note: "Several times a year at short notice; the promo detector catches them."}
+
+# Deal sites that post mistake fares and flash sales, read every run. Only
+# posts from Kuala Lumpur or Singapore to your cities or countries, posted in
+# the last `max_age_days`, are sent, each once. Not checked against weather or
+# leave. Set enabled: false to turn off.
+deal_feeds:
+  enabled: true
+  max_age_days: 3
+  feeds:
+    - {name: Secret Flying, url: "https://www.secretflying.com/feed/"}
+    - {name: Fly4free, url: "https://www.fly4free.com/feed/"}

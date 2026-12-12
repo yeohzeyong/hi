@@ -626,3 +626,49 @@ def test_scan_keeps_only_trips_that_fit_leave(cfg):
     long_ = _fare(depart=date(2027, 1, 4), ret=date(2027, 1, 22))
     trips = to_trips([ok, short, long_], cfg)
     assert [(t.fare.depart, t.fare.ret) for t in trips] == [(ok.depart, ok.ret)]
+
+
+# --------------------------------------------- patient mode and mistake fares
+
+def _month_of_fares(cfg, low=None):
+    from flightscan.__main__ import to_trips
+    fares = []
+    for i, day in enumerate(range(1, 20)):
+        dep = date(2027, 3, day)
+        for ret in (dep + timedelta(days=d) for d in range(8, 13)):
+            fares.append(_fare(depart=dep, ret=ret, price_per_adult=1000 + 7 * i))
+    if low:
+        fares.append(_fare(depart=date(2027, 3, 20), ret=date(2027, 3, 30), price_per_adult=low))
+    return to_trips(fares, cfg)
+
+
+def _watch(cfg, trips, hist=None):
+    from flightscan.watch import find_deals, judge
+    hist = hist or {k: {} for k in ("routes", "alerted", "alerted_routes", "promos", "insights")}
+    for t in trips:
+        t.comfort = 90
+    judge(trips, hist, cfg)
+    return find_deals(trips, hist, cfg)
+
+
+def test_mistake_fare_caught_on_the_first_scan(cfg):
+    deals = _watch(cfg, _month_of_fares(cfg, low=450))       # others ~RM 1,000-1,130
+    assert len(deals) == 1 and deals[0].error_fare and deals[0].trip.family_total == 450
+
+
+def test_patient_mode_ignores_merely_cheap_prices(cfg):
+    assert cfg["alerts"]["only_best"]
+    assert _watch(cfg, _month_of_fares(cfg, low=850)) == []    # cheap, not a mistake
+    # same scan against real history where RM 850 is a promotion-level price
+    hist = {k: {} for k in ("routes", "alerted", "alerted_routes", "promos", "insights")}
+    hist["routes"]["KUL-TPE-2027-03"] = {"samples": [["x", p] for p in
+                                                      (1300, 1250, 1350, 1280, 1320, 1290, 1310, 1270)]}
+    deals = _watch(cfg, _month_of_fares(cfg, low=850), hist)
+    assert deals and deals[0].verdict.action == "BUY NOW" and not deals[0].error_fare
+
+
+def test_mistake_alert_says_how_to_book_safely(cfg):
+    from flightscan.watch import format_alert
+    d = _watch(cfg, _month_of_fares(cfg, low=450))[0]
+    text = format_alert(d, cfg["party"], "https://example.test", cfg["alerts"])
+    assert "act within hours" in text and "credit card" in text

@@ -66,4 +66,27 @@ def run(days_ahead: int = 45) -> int:
             if "ds:1" not in html:
                 print("    page has no results block; start: "
                       + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))[:200])
+    _probe_feeds()
     return 0
+
+
+def _probe_feeds() -> None:
+    """Can this machine read the deal sites' feeds, and what would match?"""
+    from pathlib import Path
+
+    import yaml
+
+    from . import feeds
+    cfg = yaml.safe_load((Path(__file__).resolve().parent.parent / "config.yaml").read_text())
+    print("Deal feeds:")
+    for f in (cfg.get("deal_feeds") or {}).get("feeds") or feeds.DEFAULT_FEEDS:
+        try:
+            posts = feeds.parse(feeds._fetch(f["url"]), f["name"])
+        except Exception as e:  # noqa: BLE001
+            print(f"- {f['name']}: {type(e).__name__}: {str(e)[:100]}")
+            continue
+        hits = [p for p in posts if feeds.matches(p, cfg)]
+        newest = max((p.published for p in posts if p.published), default=None)
+        print(f"- {f['name']}: {len(posts)} posts, newest {newest}, {len(hits)} for you")
+        for p in posts[:5]:
+            print(f"    {'*' if p in hits else ' '} {p.title[:110]}")

@@ -16,7 +16,8 @@ Busan, Jeju, **Taipei (TPE) and Kaohsiung (KHH)**.
 | Good weather only: months that are too cold, too hot or rainy are never searched | `search.min_weather_score` |
 | Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays (Singapore) need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
 | Cheapest first. Trips within RM 50 of each other: both weekends first, then a public holiday inside, then better weather | `weights.mode: price`, `weights.prefer_within` |
-| Alert only when the price is cheap for that route and month (or a promotion / mistake fare) | `alerts` |
+| Patient: alert only on promotion-level prices and mistake fares, never on merely cheap ones | `alerts.only_best` |
+| Deal sites (Secret Flying, Fly4free) are read every run for mistake fares from KUL/SIN | `deal_feeds` |
 
 With 7 weekdays and 7 days of leave, typical trips are:
 * **Sat → Tue 11 days later**, or **Thu → Sun**: both weekends, 7 days of leave;
@@ -120,6 +121,32 @@ Extra alerts:
 
 The same trip is never announced twice, and the same route and month at most
 once a week, unless the price drops another 5%.
+
+### Waiting for the best deal (`alerts.only_best: true`, the default)
+
+You said you are happy to wait, so the scanner stays quiet on fares that are
+merely cheap (BUY, BUY SOON). It messages only on:
+
+1. **Promotion-level prices** (BUY NOW), and only once that route and month
+   has at least `alerts.min_samples` (8) real scans behind it, about 16 hours.
+   The starting guess is never trusted enough to shout "promotion".
+2. **Mistake fares**, two ways:
+   * 40%+ under the route-month's normal price; or, **from the very first
+     scan**, 40%+ under the median of the other dates in that month seen in
+     the same scan (the fare cache returns a whole month, so a lone RM 400
+     fare among RM 1,000 ones stands out at once);
+   * **deal-site posts**: Secret Flying and Fly4free post mistake fares and
+     flash sales within minutes. Posts from Kuala Lumpur or Singapore to your
+     cities or countries, from the last 3 days, are forwarded once each.
+     These are not checked for weather or leave, so check the dates.
+3. **Promotions**: one airline far below normal on several routes at once.
+
+Mistake fares usually last hours, which is why the scan runs every 2 hours.
+When one comes: book on the airline's own site if the price is the same there,
+pay by credit card, and book nothing non-refundable (hotels, tours) until the
+ticket is issued and a few days have passed. Airlines sometimes cancel them.
+
+Set `only_best: false` to also get BUY and BUY SOON alerts.
 
 ## Optional: whole-trip cost (family mode)
 
@@ -235,7 +262,7 @@ is impossible, so each run spends a fixed budget wisely
 
 1. **Re-check the best dates found so far** (about 40%), best deal first.
    A price drop on a date that is already cheap is the alert worth having.
-   Checking those dates every 6 hours catches it within hours instead of
+   Checking those dates every 2 hours catches it within hours instead of
    leaving it to luck.
 2. **Explore new dates** with the rest: the city-months checked least
    recently go first, and nearer months before months that are 9+ months away.
@@ -262,7 +289,7 @@ python -m flightscan seasons                 # weather guide
 python -m flightscan scan                    # live prices, ranked, with verdicts
 python -m flightscan baseline                # normal / cheap / promo per route-month
 python -m flightscan watch                   # scan + update baseline + alerts
-python -m flightscan watch --every 360       # keep doing it every 6 hours on your PC
+python -m flightscan watch --every 120       # keep doing it every 2 hours on your PC
 ```
 
 To try everything offline with made-up prices, add `--demo`. Useful options:
@@ -277,7 +304,7 @@ Every scan writes `output/report.html`, which contains:
   and a trend line;
 * the cheapest family total per city per month.
 
-## Run it automatically on GitHub (every 6 hours)
+## Run it automatically on GitHub (every 2 hours)
 
 `.github/workflows/flight-scanner.yml` already does this. Your computer can stay off.
 
@@ -299,9 +326,10 @@ The workflow saves the price history back to the repo after each run. That
 saved history *is* the baseline, so it gets better every day.
 
 What arrives on Telegram:
-* **BUY alerts**, with the family total, the whole-trip estimate, the reason,
-  and a **"Check & track on Google Flights"** button;
-* **promotion** and **mistake-fare** alerts;
+* **BUY NOW alerts**, with the price per person, the leave it needs, the
+  reason, and a **"Check & track on Google Flights"** button;
+* **promotion** and **mistake-fare** alerts, and mistake fares or sales
+  posted by deal sites;
 * the **weekly digest** on Sunday morning: best trip per city, the best
   value overall, sale seasons coming up, with the full HTML report attached;
 * a health message if the price source breaks, and another when it is fixed.
@@ -317,10 +345,14 @@ What arrives on Telegram:
 | `alerts.max_peak_penalty_buy` | how busy a period can be and still allow BUY (default 14: long weekends OK, Golden Week not) |
 | `origins.SIN.extra_cost_per_person` | cost of getting from KL to Changi; set 0 if you live in SG/JB |
 | `search.max_transfers` | 0 = direct only (default) |
-| `search.nights_min / nights_max` | trip length (default 6-11 nights) |
+| `trip.weekdays`, `trip.max_leave_days` | dates must cover 7+ weekdays and need at most 7 days of leave |
+| `search.nights_min / nights_max` | trip length when `trip` is removed (8-13 nights) |
 | `alerts.cheap_min_under`, `promo_min_under`, `promo_pct_min_under` | how cheap counts as cheap or as a promotion |
 | `alerts.min_comfort_buy` | how good the weather must be before a BUY |
-| `alerts.budget_family_total` | never alert above this (except mistake fares) |
+| `alerts.budget_family_total` | never alert above this (RM per person; except mistake fares) |
+| `alerts.only_best` | true: only promotion-level prices and mistake fares (default) |
+| `alerts.error_fare`, `snapshot_min_fares` | how far under normal counts as a mistake fare (40%) |
+| `deal_feeds` | the deal sites read every run, and how recent a post must be |
 | `google.departure_hours` | e.g. `[7, 22]` to skip red-eye flights with kids |
 | `google.max_requests_per_run`, `time_budget_minutes`, `recheck_share` | how many searches a run makes, its time limit, and how many go to re-checking the best dates |
 | `google.dates_per_route_month` | new dates tried per city-month when the budget allows |
@@ -366,6 +398,9 @@ What none of them had, and this one adds:
   sale dates in `config.yaml` are approximate.
 * Hotel and spending figures are rough mid-range estimates for comparing
   cities, not quotes.
+* Deal-site posts come from people who found the fare elsewhere: the
+  departure city and price are as they wrote them, and dates often run out
+  within hours.
 * The free SerpApi plan has 100 searches a month. The default of 3 a day
   uses about 90.
 * **Always confirm the total on the airline's site for the whole family before

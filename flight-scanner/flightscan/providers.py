@@ -287,9 +287,9 @@ class GoogleFlightsProvider:
                           if p.get("penalty", 0) >= limit and p.get("kind") != "school"]
         self.fetch = fetch or self._fetch_default
         self.sleep = sleep
-        # Which dates to sample rotates every 6 hours, so successive runs
+        # Which dates to sample rotates every 2 hours (one scan), so successive runs
         # cover different days of the month.
-        self.slot = slot if slot is not None else int(time.time() // (6 * 3600))
+        self.slot = slot if slot is not None else int(time.time() // (2 * 3600))
         self.health = Health()
         self._fails_in_row = 0
         self._paused = 0.0

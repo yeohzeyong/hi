@@ -2,7 +2,7 @@
 
 A Google request prices one date pair and is slow (seconds) and limited (too
 many and Google blocks the runner). There are ~180 date pairs per city and
-month, far too many to check every 6 hours. So, instead of random dates:
+month, far too many to check every run (every 2 hours). So, instead of random dates:
 
 1. Re-check: the cheapest date pairs found so far, best deals first (about
    40% of the requests). Fares on a given date move as seats sell and sales
