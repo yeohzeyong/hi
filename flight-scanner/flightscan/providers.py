@@ -264,6 +264,11 @@ class GoogleFlightsProvider:
         self.clock = clock
         self.out_of_budget = False
         self.airports = {d["code"]: d.get("airports", [d["code"]]) for d in cfg["destinations"]}
+        self.country = {d["code"]: d.get("country") for d in cfg["destinations"]}
+        limit = g.get("avoid_peak_penalty", 10)
+        self.big_peaks = [(date.fromisoformat(str(p["start"])), date.fromisoformat(str(p["end"])),
+                           p.get("where", "all")) for p in cfg.get("peaks", [])
+                          if p.get("penalty", 0) >= limit and p.get("kind") != "school"]
         self.fetch = fetch or self._fetch_default
         self.sleep = sleep
         # Which dates to sample rotates every 6 hours, so successive runs
@@ -284,6 +289,13 @@ class GoogleFlightsProvider:
     # -- date sampling
     def sample_dates(self, origin: str, destination: str, month: str) -> list[tuple[date, date]]:
         days = candidate_departures(month, self.nights, self.windows)
+        # Busy periods (New Year, CNY, Golden Week...) are dear and score
+        # badly anyway: spend the searches on other dates when there are any.
+        country = self.country.get(destination)
+        calm = [d for d in days
+                if not any(s <= d + timedelta(days=self.nights[0]) and d <= e and w in ("all", country)
+                           for s, e, w in self.big_peaks)]
+        days = calm or days
         if not days:
             return []
         rnd = random.Random(f"{origin}{destination}{month}{self.slot}")

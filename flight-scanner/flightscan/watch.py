@@ -198,6 +198,7 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
             lines.append(f"   You save about RM {v.saving:,.0f}")
     if t.extras_part:
         lines.append(f"   includes RM {t.extras_part:,.0f} for bags, meals, seats")
+    lines.append(f"   fare alone: RM {t.fare_part / max(1, t.pax):,.0f} per person, return")
     if t.transfer_part:
         lines.append(f"   includes RM {t.transfer_part:,.0f} to get to Singapore")
     if t.hotel_part:

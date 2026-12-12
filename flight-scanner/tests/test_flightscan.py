@@ -70,9 +70,9 @@ def test_budget_airline_pays_extras_and_full_child_fare(cfg):
     budget = build_trip(_fare(airline="D7"), TOKYO, cfg)
     # 2 adults + 2 children at 75%
     assert full.fare_part == 3500 and full.extras_part == 0
-    # kids pay full fare on budget airlines, plus bags/meals/seats for 4
+    # kids pay full fare on budget airlines, plus meals/seats for 4 and 2 shared bags
     assert budget.fare_part == 4000
-    assert budget.extras_part == 4 * 480
+    assert budget.extras_part == 4 * 180 + 2 * 300
     assert budget.family_total > full.family_total
 
 

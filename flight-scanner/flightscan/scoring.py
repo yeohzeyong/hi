@@ -172,6 +172,9 @@ def build_trip(fare: Fare, dest: dict, cfg: dict) -> Trip:
     extras_part = 0.0
     if budget:
         extras_part = seated * sum(cfg.get("budget_extras_per_person", {}).values())
+        bags = cfg.get("budget_checked_bags")
+        if bags is not None:
+            extras_part += bags * cfg.get("budget_checked_bag_price", 300)
     origin_cfg = cfg["origins"].get(fare.origin, {})
     transfer_part = (seated + infants) * origin_cfg.get("extra_cost_per_person", 0)
 

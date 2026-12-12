@@ -65,7 +65,8 @@ source: auto
 
 google:
   dates_per_route_month: 2      # date pairs tried per city, origin and month, per run
-  prefer_departure_weekdays: [4, 5]   # Fri, Sat (0 = Monday)
+  prefer_departure_weekdays: [1, 2]   # Tue, Wed: usually the cheapest days to fly (0 = Monday)
+  avoid_peak_penalty: 10        # don't spend searches on dates in big busy periods (CNY, Golden Week...)
   departure_hours: null         # e.g. [7, 22] to skip red-eye departures with kids
   delay_seconds: 2              # pause between requests: be polite, avoid blocks
   # Limits per run, so a run always finishes (and saves what it found) well
@@ -106,9 +107,11 @@ weights:
 # these per person (adult and child), return trip, before comparing them with
 # full-service fares. Edit these to match what you would really buy.
 budget_extras_per_person:
-  checked_bag: 300     # 20 kg each way, booked in advance
   meals: 80            # one meal each way on a 6-7 h flight
   seats: 100           # so the family sits together
+# Checked bags are shared: a family of 4 rarely needs 4 cases.
+budget_checked_bags: 2          # for the whole family
+budget_checked_bag_price: 300   # one 20 kg bag, return, booked in advance
 
 # IATA codes and names treated as budget airlines
 budget_airlines: [AK, D7, FD, Z2, TR, 7C, TW, LJ, BX, RS, MM, GK, ZG, IJ, 5J, VJ, ZE, YP, IT]
@@ -139,6 +142,7 @@ ground_cost_child_share: 0.6
 # ignored when you travel only in school holidays. Festival dates are
 # approximate: check before you book.
 peaks:
+  - {name: "New Year holidays",                 start: 2026-12-27, end: 2027-01-03, penalty: 12, where: all}
   - {name: "Chinese New Year / Seollal",        start: 2027-02-04, end: 2027-02-10, penalty: 15, where: all}
   - {name: "Hari Raya Aidilfitri",              start: 2027-03-08, end: 2027-03-14, penalty: 10, where: all}
   - {name: "Malaysian school break (Mar)",      start: 2027-03-06, end: 2027-03-14, penalty: 5,  where: all, kind: school}
@@ -150,6 +154,7 @@ peaks:
   - {name: "Japan Obon",                        start: 2027-08-13, end: 2027-08-16, penalty: 15, where: Japan}
   - {name: "Singapore September school holidays", start: 2027-09-04, end: 2027-09-12, penalty: 5, where: all, kind: school}
   - {name: "Korea Chuseok",                     start: 2027-09-14, end: 2027-09-16, penalty: 15, where: Korea}
+  - {name: "China Golden Week (crowds and fares up in Japan, Korea, Taiwan)", start: 2027-10-01, end: 2027-10-07, penalty: 10, where: all}
   - {name: "Taiwan National Day long weekend",  start: 2027-10-08, end: 2027-10-11, penalty: 8,  where: Taiwan}
   - {name: "Kyoto/Tokyo autumn-leaf weekends",  start: 2027-11-20, end: 2027-11-28, penalty: 5,  where: Japan}
   - {name: "MY/SG year-end school holidays",    start: 2027-11-20, end: 2027-12-31, penalty: 10, where: all, kind: school}

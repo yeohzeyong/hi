@@ -532,3 +532,23 @@ def test_blocked_run_does_not_mark_routes_empty(cfg, tmp_path, monkeypatch):
             "--history", str(tmp_path / "h.json")])
     d = json.loads(out.read_text())
     assert d["health"]["broken"] and d["checked"] == {}
+
+
+# --------------------------------------------------------- cheaper searches
+
+def test_searches_skip_big_busy_periods_and_prefer_midweek(cfg):
+    from flightscan.providers import GoogleFlightsProvider
+    cfg["google"]["dates_per_route_month"] = 8
+    g = GoogleFlightsProvider(cfg, fetch=lambda p: ([], "u"), sleep=lambda s: None, slot=3)
+    pairs = g.sample_dates("KUL", "TYO", "2027-10")
+    assert pairs and all(dep > date(2027, 10, 7) for dep, _ in pairs)     # not in Golden Week
+    jan = g.sample_dates("KUL", "TPE", "2027-01")
+    assert all(dep > date(2027, 1, 3) - timedelta(days=6) for dep, _ in jan)
+    assert all(not (dep <= date(2027, 1, 3) and dep + timedelta(days=6) >= date(2026, 12, 27))
+               for dep, _ in jan)
+    assert sum(dep.weekday() in (1, 2) for dep, _ in pairs) >= len(pairs) // 2
+
+
+def test_family_shares_checked_bags(cfg):
+    t = build_trip(_fare(airline="D7"), _dest(cfg, "TPE"), cfg)
+    assert t.extras_part == 4 * (80 + 100) + 2 * 300
