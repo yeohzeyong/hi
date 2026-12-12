@@ -15,7 +15,8 @@ Busan, Jeju, **Taipei (TPE) and Kaohsiung (KHH)**.
 | Price = one adult, return, direct, ticket only (no bags, no hotel) | `party`, `search.max_transfers: 0` |
 | Good weather only: months that are too cold, too hot or rainy are never searched | `search.min_weather_score` |
 | Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays (Singapore) need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
-| Cheapest first. Trips within RM 50 of each other: both weekends first, then a public holiday inside, then better weather | `weights.mode: price`, `weights.prefer_within` |
+| Cheapest first. Trips within RM 50 of each other: both weekends first, then a public holiday inside, then dates clear of Malaysian school and public holidays, then better weather | `weights.mode: price`, `weights.prefer_within` |
+| Malaysian school holidays (Group B: KL, Selangor) 🏫 and Malaysian public holidays 🇲🇾 are marked: flights from KL are busier and dearer then. They don't change the leave count (that uses Singapore's public holidays) | `peaks` (`kind: school`), `malaysia_public_holidays` |
 | Patient: alert only on promotion-level prices and mistake fares, never on merely cheap ones | `alerts.only_best` |
 | Deal sites (Secret Flying, Fly4free) are read every run for mistake fares from KUL/SIN | `deal_feeds` |
 
@@ -66,8 +67,9 @@ as deals.
 * **Taiwan fills the gap: November to March**, when Japan and Korea are cold.
   The December school break and Chinese New Year fit here. Taiwan is also
   much cheaper on the ground (hotels, food, transport) than Tokyo or Seoul.
-* Trips that overlap busy periods (Golden Week, Chuseok, Chinese New Year, Hari
-  Raya, MY/SG school holidays) are marked **SKIP**: crowded and dear.
+* Trips that overlap big busy periods (Golden Week, Chuseok, Chinese New
+  Year) are marked **SKIP**: crowded and dear. Malaysian school holidays only
+  cost a few comfort points and a 🏫 mark.
 
 ## The price baseline: when is it cheap?
 
@@ -190,9 +192,10 @@ With this set:
   the holidays, and the baseline compares holiday prices with holiday
   prices. Other busy periods (Golden Week, Chinese New Year...) still do.
 
-2027 dates in the config: Malaysia group B 6–14 Mar, 22 May–6 Jun and 4–31
-Dec; Singapore 13–21 Mar, 29 May–27 Jun, 4–12 Sep and from 20 Nov. Check
-them against the official calendar each year.
+Dates in the config: Malaysia group B 5–31 Dec 2026, then 6–14 Mar, 22 May–6
+Jun, 28 Aug–5 Sep and 4–31 Dec 2027; Singapore 13–21 Mar, 29 May–27 Jun,
+4–12 Sep and from 20 Nov 2027. Check them against the official calendar each
+year.
 
 ## Google's own price verdict (optional)
 

@@ -222,7 +222,7 @@ def leave_text(t: Trip) -> str:
         return ""
     from .leave import label
     return label({"days": (t.fare.ret - t.fare.depart).days + 1, "leave": t.leave,
-                  "weekends": t.weekends, "holidays": t.holidays})
+                  "weekends": t.weekends, "holidays": t.holidays, "busy": t.busy})
 
 
 def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) -> str:

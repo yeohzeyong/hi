@@ -73,7 +73,7 @@ def test_school_windows_limit_months_and_dates(cfg):
     months = [f"2027-{m:02d}" for m in range(1, 13)]
     jobs = plan_searches(cfg, months, ["KUL"], None)
     assert jobs
-    assert {m for _, _, m in jobs} <= {"2027-03", "2027-05", "2027-06", "2027-12"}
+    assert {m for _, _, m in jobs} <= {"2027-03", "2027-05", "2027-06", "2027-08", "2027-09", "2027-12"}
     assert in_windows(date(2027, 12, 6), date(2027, 12, 14), wins)
     assert not in_windows(date(2027, 11, 10), date(2027, 11, 18), wins)
 
@@ -567,7 +567,7 @@ def test_leave_rules(cfg):
     hol = leave.holidays(cfg)
     # Sat 20 Mar -> Tue 30 Mar 2027: 11 days, both weekends, Good Friday (26th) saves a day
     d = leave.describe(date(2027, 3, 20), date(2027, 3, 30), cfg, hol)
-    assert d == {"days": 11, "leave": 6, "weekends": 2, "holidays": ["Good Friday"]}
+    assert d == {"days": 11, "leave": 6, "weekends": 2, "holidays": ["Good Friday"], "busy": []}
     assert leave.fits(date(2027, 3, 20), date(2027, 3, 30), cfg, hol)
     assert leave.fits(date(2027, 3, 20), date(2027, 3, 31), cfg, hol)        # holiday buys a day
     assert leave.describe(date(2027, 4, 24), date(2027, 5, 4), cfg, hol)["holidays"] == []  # Labour Day is a Sat
@@ -741,3 +741,35 @@ def test_with_the_fare_cache_google_still_explores(cfg, tmp_path, monkeypatch):
     assert calls[0] == ("TPE", "2027-03-20")                  # cache's find re-priced first
     assert len(calls) > 10                                    # then exploration
     assert any(f["source"] == "travelpayouts" for f in d["fares"])   # cache fare kept
+
+
+
+def test_malaysian_school_and_public_holidays_are_marked_not_counted(cfg):
+    from datetime import date
+    from flightscan import leave
+    # Term 2 break 28 Aug - 5 Sep 2027, Merdeka Day Tue 31 Aug: busier from KL,
+    # but leave is counted with Singapore's holidays (31 Aug is a workday there).
+    d = leave.describe(date(2027, 8, 28), date(2027, 9, 7), cfg)
+    assert d["busy"] == ["MY school holidays", "Merdeka Day"]
+    assert d["leave"] == 7 and d["holidays"] == []
+    assert "🏫 MY school holidays" in leave.label(d) and "🇲🇾 Merdeka Day" in leave.label(d)
+    assert leave.describe(date(2027, 10, 16), date(2027, 10, 26), cfg)["busy"] == []
+
+
+def test_singapore_school_holidays_are_not_used(cfg):
+    names = [p["name"] for p in cfg["peaks"]]
+    assert not any("Singapore" in n and "school" in n for n in names)
+
+
+def test_close_prices_prefer_dates_clear_of_malaysian_holidays(cfg):
+    from datetime import date
+    from flightscan.providers import Fare
+    from flightscan.scoring import build_trip, rank
+    dest = next(d for d in cfg["destinations"] if d["code"] == "SEL")
+    busy = build_trip(Fare("KUL", "SEL", date(2027, 8, 28), date(2027, 9, 7), 900, "D7", 0, 0), dest, cfg)
+    calm = build_trip(Fare("KUL", "SEL", date(2027, 10, 16), date(2027, 10, 26), 930, "D7", 0, 0), dest, cfg)
+    far = build_trip(Fare("KUL", "SEL", date(2027, 10, 16), date(2027, 10, 26), 990, "D7", 0, 0), dest, cfg)
+    assert busy.busy and not calm.busy
+    calm.comfort = busy.comfort = far.comfort = 90
+    assert rank([busy, calm], cfg["weights"])[0] is calm        # RM 30 dearer, but quieter
+    assert rank([busy, far], cfg["weights"])[0] is busy         # RM 90 dearer: price wins

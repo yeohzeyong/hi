@@ -85,10 +85,27 @@ def trip_pairs(month: str, cfg: dict, today: date | None = None, windows=()) -> 
     return out
 
 
+def malaysian(dep: date, ret: date, cfg: dict) -> list[str]:
+    """Malaysian school breaks and public holidays inside the trip: no
+    effect on leave, but flights from KL are busier and dearer."""
+    out = []
+    for p in cfg.get("peaks", []) or []:
+        if p.get("kind") == "school":
+            a, b = (date.fromisoformat(str(p[k])) for k in ("start", "end"))
+            if dep <= b and ret >= a:
+                out.append("MY school holidays")
+    for h in cfg.get("malaysia_public_holidays", []) or []:
+        d = date.fromisoformat(str(h["date"]))
+        if dep <= d <= ret:
+            out.append(h["name"])
+    return list(dict.fromkeys(out))
+
+
 def describe(dep: date, ret: date, cfg: dict, hol: dict | None = None) -> dict:
     hol = holidays(cfg) if hol is None else hol
     return {"days": (ret - dep).days + 1, "leave": leave_needed(dep, ret, hol),
-            "weekends": full_weekends(dep, ret), "holidays": holidays_inside(dep, ret, hol)}
+            "weekends": full_weekends(dep, ret), "holidays": holidays_inside(dep, ret, hol),
+            "busy": malaysian(dep, ret, cfg)}
 
 
 def label(info: dict) -> str:
@@ -97,4 +114,10 @@ def label(info: dict) -> str:
         s += ", both weekends"
     if info["holidays"]:
         s += ", 🎉 " + " + ".join(dict.fromkeys(info["holidays"]))
+    for b in info.get("busy") or []:
+        s += f", {busy_icon(b)} {b}"
     return s
+
+
+def busy_icon(name: str) -> str:
+    return "🏫" if "school" in name else "🇲🇾"

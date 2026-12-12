@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from .climate import MONTHS, comfort
 from .baseline import cheap_under, promo_under
+from .leave import busy_icon
 from .scoring import Trip, diverse, month_label, travel_windows
 
 FEEL_COLORS = {
@@ -82,7 +83,9 @@ def print_trips(trips: list[Trip], party: dict, limit: int = 15) -> None:
         f = t.fare
         notes = ", ".join(t.tags + (["both weekends"] if t.weekends >= 2 else [])
                           + [f"🎉 {h}" for h in dict.fromkeys(t.holidays)]
-                          + [f"busy: {p}" for p in t.peaks] + t.notes)
+                          + [f"{busy_icon(b)} {b}" for b in t.busy]
+                          + [f"busy: {p}" for p in t.peaks if not (t.busy and "school" in p)]
+                          + t.notes)
         print(f"{i:>2} {t.value:>5.1f}  {f.origin}-{f.destination:<5} {t.city:<8} "
               f"{f.depart:%d %b}-{f.ret:%d %b %Y} {f'({f.nights}n)':<5} {f.airline:<3} "
               f"{f.transfers_out}/{f.transfers_back:<3} {money(t.family_total):>10} "
@@ -147,7 +150,8 @@ def _trip_rows(trips: list[Trip], party: dict) -> str:
         if v:
             tags += f"<span class='muted'>{html.escape('; '.join(v.reasons))}</span><br>"
         tags += "".join(f"<span class='tag'>{html.escape(x)}</span>" for x in t.tags)
-        tags += "".join(f"<span class='tag busy'>busy: {html.escape(p)}</span>" for p in t.peaks)
+        tags += "".join(f"<span class='tag busy'>busy: {html.escape(p)}</span>" for p in t.peaks
+                        if not (t.busy and "school" in p))
         tags += "".join(f"<br><span class='muted'>ℹ️ {html.escape(n)}</span>" for n in t.notes)
         links = f"<a href='{google_flights_link(t, party)}' target='_blank' rel='noopener'>Google Flights</a>"
         if f.link:
@@ -178,6 +182,8 @@ def _leave_cell(t: Trip) -> str:
         out += "<br><span class='muted'>both weekends</span>"
     for h in dict.fromkeys(t.holidays):
         out += f"<br><span class='tag'>🎉 {html.escape(h)}</span>"
+    for b in t.busy:
+        out += f"<br><span class='tag busy'>{busy_icon(b)} {html.escape(b)}</span>"
     return out
 
 
@@ -318,7 +324,8 @@ def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: 
     tr = cfg.get("trip") or {}
     order_note = (
         f"Order: cheapest first; trips within RM {cfg['weights'].get('prefer_within', 50)} of each other "
-        "are ordered by both weekends, then a public holiday inside, then weather. Leave = weekdays off "
+        "are ordered by both weekends, then a public holiday inside, then dates clear of Malaysian "
+        "school and public holidays (🏫 / 🇲🇾, busier from KL), then weather. Leave = weekdays off "
         f"work (public holidays don't count); every trip covers at least {tr.get('weekdays', 7)} weekdays "
         f"and takes at most {tr.get('max_leave_days', 7)} days of leave."
         if price_mode else
