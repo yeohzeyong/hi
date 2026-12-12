@@ -70,7 +70,10 @@ class TravelpayoutsProvider:
     URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates"
     name = "travelpayouts"
 
-    def __init__(self, token: str | None = None, session=None):
+    def __init__(self, token: str | None = None, session=None, markets: dict | None = None):
+        # Which country's searches the cache comes from. Without it the API
+        # may fall back to the Russian market, which has few KL/SG fares.
+        self.markets = markets or {}
         self.token = token or os.environ.get("TRAVELPAYOUTS_TOKEN")
         if not self.token:
             raise ProviderError(
@@ -112,6 +115,8 @@ class TravelpayoutsProvider:
             "limit": 1000,
             "page": 1,
         }
+        if self.markets.get(origin):
+            params["market"] = self.markets[origin]
         r = self.session.get(self.URL, params=params,
                              headers={"X-Access-Token": self.token}, timeout=30)
         if r.status_code == 401:
@@ -208,7 +213,10 @@ class Health:
     def broken(self) -> bool:
         # Blocked machines also get "no flights" pages for routes that are
         # flown every day, so mostly-empty answers count as broken too.
-        return self.blocked or (self.requests >= 10 and self.ok < 0.1 * self.requests) \
+        # A bot-check page now and then is normal on GitHub: broken only if
+        # it blocked most of the run.
+        return (self.blocked and self.ok < 0.25 * self.requests) \
+            or (self.requests >= 10 and self.ok < 0.1 * self.requests) \
             or (self.requests >= 5 and self.ok == 0 and self.failed > self.empty)
 
     def to_dict(self) -> dict:
@@ -388,7 +396,7 @@ class GoogleFlightsProvider:
                 return []
             self._fails_in_row += 1
             if self._fails_in_row >= 5:
-                # Blocked or page changed: stop for this run. The next run, 6
+                # Blocked or page changed: stop for this run. The next run, 2
                 # hours later, is the real back-off; waiting minutes inside a
                 # run only burns the job's time.
                 self.gave_up = True

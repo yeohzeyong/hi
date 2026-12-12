@@ -73,7 +73,7 @@ def test_school_windows_limit_months_and_dates(cfg):
     months = [f"2027-{m:02d}" for m in range(1, 13)]
     jobs = plan_searches(cfg, months, ["KUL"], None)
     assert jobs
-    assert {m for _, _, m in jobs} <= {"2027-03", "2027-05", "2027-06", "2027-12"}
+    assert {m for _, _, m in jobs} <= {"2027-03", "2027-05", "2027-06", "2027-08", "2027-09", "2027-12"}
     assert in_windows(date(2027, 12, 6), date(2027, 12, 14), wins)
     assert not in_windows(date(2027, 11, 10), date(2027, 11, 18), wins)
 
@@ -567,7 +567,7 @@ def test_leave_rules(cfg):
     hol = leave.holidays(cfg)
     # Sat 20 Mar -> Tue 30 Mar 2027: 11 days, both weekends, Good Friday (26th) saves a day
     d = leave.describe(date(2027, 3, 20), date(2027, 3, 30), cfg, hol)
-    assert d == {"days": 11, "leave": 6, "weekends": 2, "holidays": ["Good Friday"]}
+    assert d == {"days": 11, "leave": 6, "weekends": 2, "holidays": ["Good Friday"], "busy": []}
     assert leave.fits(date(2027, 3, 20), date(2027, 3, 30), cfg, hol)
     assert leave.fits(date(2027, 3, 20), date(2027, 3, 31), cfg, hol)        # holiday buys a day
     assert leave.describe(date(2027, 4, 24), date(2027, 5, 4), cfg, hol)["holidays"] == []  # Labour Day is a Sat
@@ -672,3 +672,104 @@ def test_mistake_alert_says_how_to_book_safely(cfg):
     d = _watch(cfg, _month_of_fares(cfg, low=450))[0]
     text = format_alert(d, cfg["party"], "https://example.test", cfg["alerts"])
     assert "act within hours" in text and "credit card" in text
+
+
+def test_one_bot_check_in_a_mostly_answered_run_is_not_broken():
+    from flightscan.providers import Health
+    h = Health()
+    h.requests, h.ok, h.empty, h.failed, h.blocked = 22, 11, 6, 5, True
+    assert not h.broken
+    h.ok, h.empty = 2, 15
+    assert h.broken
+
+
+def test_google_trouble_is_quiet_when_the_fare_cache_works():
+    from flightscan.watch import health_messages
+    hist = {"health": {}}
+    bad = {"requests": 22, "ok": 0, "empty": 0, "failed": 22, "last_error": "x", "broken": True}
+    assert health_messages(hist, bad, quiet=True) == []
+    assert hist["health"]["google"]["broken"]          # still recorded
+
+
+def test_to_trips_counts_why_fares_were_dropped():
+    from datetime import date
+    from flightscan.__main__ import load_config, to_trips
+    from flightscan.providers import Fare
+    from tests.conftest import CFG
+    cfg = load_config(CFG)
+    mk = lambda d, r, t=0: Fare("KUL", "TPE", d, r, 600, "D7", t, t)
+    stats = {}
+    trips = to_trips([mk(date(2027, 3, 20), date(2027, 3, 30)),       # fits
+                      mk(date(2027, 3, 20), date(2027, 3, 24)),       # too short
+                      mk(date(2027, 3, 20), date(2027, 3, 30), 1)],   # one stop
+                     cfg, stats)
+    assert len(trips) == 1 and stats["leave"] == 1 and stats["stops"] == 1
+
+
+def test_with_the_fare_cache_google_still_explores(cfg, tmp_path, monkeypatch):
+    """A thin fare cache must not shrink the scan: Google re-prices the cache's
+    best dates, then spends the rest of its budget exploring."""
+    import json
+    from datetime import date
+    import flightscan.__main__ as m
+    from flightscan.providers import Fare, GoogleFlightsProvider
+
+    calls = []
+
+    class TP:
+        def __init__(self, **kw): pass
+        def search(self, origin, dest, month, max_t):
+            if (origin, dest, month) == ("KUL", "TPE", "2027-03"):
+                return [Fare("KUL", "TPE", date(2027, 3, 20), date(2027, 3, 30), 700, "D7", 0, 0,
+                             source="travelpayouts")]
+            return []
+
+    class G(GoogleFlightsProvider):
+        def __init__(self, cfg, **kw):
+            def fetch(p):
+                calls.append((p["airport"], p["depart"]))
+                raise type("FlightsNotFound", (Exception,), {})("no flights")   # answered
+            super().__init__(cfg, fetch=fetch, sleep=lambda s: None, slot=1, **kw)
+    monkeypatch.setattr(m, "TravelpayoutsProvider", TP)
+    monkeypatch.setattr(m, "GoogleFlightsProvider", G)
+    monkeypatch.setattr(m, "_google_available", lambda: True)
+    monkeypatch.setenv("TRAVELPAYOUTS_TOKEN", "x")
+    out = tmp_path / "f.json"
+    m.main(["scan", "--save", str(out), "--no-report", "--history", str(tmp_path / "h.json")])
+    d = json.loads(out.read_text())
+    assert d["provider"] == "travelpayouts + google"
+    assert calls[0] == ("TPE", "2027-03-20")                  # cache's find re-priced first
+    assert len(calls) > 10                                    # then exploration
+    assert any(f["source"] == "travelpayouts" for f in d["fares"])   # cache fare kept
+
+
+
+def test_malaysian_school_and_public_holidays_are_marked_not_counted(cfg):
+    from datetime import date
+    from flightscan import leave
+    # Term 2 break 28 Aug - 5 Sep 2027, Merdeka Day Tue 31 Aug: busier from KL,
+    # but leave is counted with Singapore's holidays (31 Aug is a workday there).
+    d = leave.describe(date(2027, 8, 28), date(2027, 9, 7), cfg)
+    assert d["busy"] == ["MY school holidays", "Merdeka Day"]
+    assert d["leave"] == 7 and d["holidays"] == []
+    assert "🏫 MY school holidays" in leave.label(d) and "🇲🇾 Merdeka Day" in leave.label(d)
+    assert leave.describe(date(2027, 10, 16), date(2027, 10, 26), cfg)["busy"] == []
+
+
+def test_singapore_school_holidays_are_not_used(cfg):
+    names = [p["name"] for p in cfg["peaks"]]
+    assert not any("Singapore" in n and "school" in n for n in names)
+
+
+def test_close_prices_prefer_dates_clear_of_malaysian_holidays(cfg):
+    from datetime import date
+    from flightscan.providers import Fare
+    from flightscan.scoring import build_trip, rank
+    dest = next(d for d in cfg["destinations"] if d["code"] == "SEL")
+    busy = build_trip(Fare("KUL", "SEL", date(2027, 8, 28), date(2027, 9, 7), 900, "D7", 0, 0), dest, cfg)
+    calm = build_trip(Fare("KUL", "SEL", date(2027, 10, 16), date(2027, 10, 26), 930, "D7", 0, 0), dest, cfg)
+    far = build_trip(Fare("KUL", "SEL", date(2027, 10, 16), date(2027, 10, 26), 990, "D7", 0, 0), dest, cfg)
+    assert busy.busy and not calm.busy
+    calm.comfort = busy.comfort = far.comfort = 90
+    assert rank([busy, calm], cfg["weights"])[0] is calm        # RM 30 dearer, but quieter
+    assert rank([busy, far], cfg["weights"])[0] is busy         # RM 90 dearer: price wins

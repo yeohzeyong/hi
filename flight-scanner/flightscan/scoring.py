@@ -36,6 +36,7 @@ class Trip:
     leave: int = 0               # days of leave the dates take (public holidays excluded)
     weekends: int = 0            # full weekends inside the trip
     holidays: list[str] = field(default_factory=list)   # weekday public holidays inside
+    busy: list[str] = field(default_factory=list)       # Malaysian school / public holidays inside
 
     @property
     def per_person(self) -> float:
@@ -213,6 +214,7 @@ def build_trip(fare: Fare, dest: dict, cfg: dict) -> Trip:
         from . import leave
         info = leave.describe(fare.depart, fare.ret, cfg)
         trip.leave, trip.weekends, trip.holidays = info["leave"], info["weekends"], info["holidays"]
+        trip.busy = info["busy"]
     return trip
 
 
@@ -220,7 +222,8 @@ def rank_by_price(trips: list[Trip], prefer_within: float = 50, min_comfort: int
     """Cheapest first among trips with good weather (comfort, after crowd
     penalties, of at least `min_comfort`); the rest follow. Between trips
     whose prices are within `prefer_within` (RM), prefer both weekends and a
-    public holiday inside (less leave), then better weather."""
+    public holiday inside (less leave), then dates outside Malaysian school
+    and public holidays (busier from KL), then better weather."""
     if not trips:
         return []
     good = [t for t in trips if t.comfort >= min_comfort] or trips
@@ -230,7 +233,8 @@ def rank_by_price(trips: list[Trip], prefer_within: float = 50, min_comfort: int
         t.value = round(t.price_score, 1)
     band = max(1.0, prefer_within)
     trips.sort(key=lambda t: (t.comfort < min_comfort, int((t.family_total - best) // band),
-                              -(t.weekends >= 2) - len(t.holidays), -t.comfort, t.family_total))
+                              -(t.weekends >= 2) - len(t.holidays), bool(t.busy), -t.comfort,
+                              t.family_total))
     min(good, key=lambda t: t.family_total).tags.append("cheapest")
     return trips
 

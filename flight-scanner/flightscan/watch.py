@@ -176,12 +176,15 @@ def update_history(trips: list[Trip], hist: dict, deals: list[Deal], promos=()) 
                               if k.split("-", 2)[2] >= this_month}
 
 
-def health_messages(hist: dict, health: dict | None) -> list[str]:
-    """Report once when Google Flights stops working, and once when it is back."""
+def health_messages(hist: dict, health: dict | None, quiet: bool = False) -> list[str]:
+    """Report once when Google Flights stops working, and once when it is back.
+    `quiet`: record only (the fare cache is supplying prices anyway)."""
     if not health:
         return []
     was = hist["health"].get("google", {}).get("broken", False)
     hist["health"]["google"] = {**health, "at": datetime.now(timezone.utc).isoformat(timespec="minutes")}
+    if quiet:
+        return []
     if health["broken"] and not was:
         if health.get("blocked") or health.get("empty", 0) > health.get("failed", 0):
             return ["⚠️ Flight scanner: Google Flights is not serving this machine "
@@ -219,7 +222,7 @@ def leave_text(t: Trip) -> str:
         return ""
     from .leave import label
     return label({"days": (t.fare.ret - t.fare.depart).days + 1, "leave": t.leave,
-                  "weekends": t.weekends, "holidays": t.holidays})
+                  "weekends": t.weekends, "holidays": t.holidays, "busy": t.busy})
 
 
 def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) -> str:

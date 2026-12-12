@@ -16,9 +16,11 @@ party:
 origins:
   KUL:
     name: Kuala Lumpur
+    market: my              # fare cache: fares found by searches in Malaysia
     extra_cost_per_person: 0
   SIN:
     name: Singapore
+    market: sg
     # Getting from KL to Changi and back (coach about RM60-90 each way, plus
     # one hotel night if the flight leaves early). 0 = compare ticket prices only.
     extra_cost_per_person: 0
@@ -51,8 +53,10 @@ travel:
 school_holidays:
   # From KPM's 2027 academic calendar (Group B). Check moe.gov.my before booking.
   MY-B:
+    - {name: "Year-end break 2026",            start: 2026-12-05, end: 2026-12-31}
     - {name: "Term 1 break (incl. Hari Raya)", start: 2027-03-06, end: 2027-03-14}
     - {name: "Mid-year break",                 start: 2027-05-22, end: 2027-06-06}
+    - {name: "Term 2 break",                   start: 2027-08-28, end: 2027-09-05}
     - {name: "Year-end break",                 start: 2027-12-04, end: 2027-12-31}
   # From MOE Singapore's 2027 school terms. Check moe.gov.sg before booking.
   SG:
@@ -170,28 +174,43 @@ public_holidays:
   - {date: 2027-08-09, name: National Day}
   - {date: 2027-10-28, name: Deepavali}
 
+# Malaysian public holidays (Kuala Lumpur) that Singapore does not share.
+# They need no leave (leave is counted with the Singapore list above), but
+# flights from KL are busier and dearer around them, so trips that include
+# one are marked 🇲🇾 and, when prices are within weights.prefer_within, come
+# after trips that avoid them. Same for Malaysian school holidays (the
+# `kind: school` peaks below, Group B: KL and Selangor). Islamic holidays move
+# with the moon: check before booking.
+malaysia_public_holidays:
+  - {date: 2027-01-22, name: Thaipusam}
+  - {date: 2027-02-01, name: Federal Territory Day}
+  - {date: 2027-02-24, name: Nuzul Al-Quran}
+  - {date: 2027-06-07, name: Agong's Birthday}
+  - {date: 2027-08-31, name: Merdeka Day}
+  - {date: 2027-09-16, name: Malaysia Day}
+
 # Busy periods: fares go up and places are crowded. Any trip that overlaps one
 # loses `penalty` comfort points and is flagged; one costing 15+ points
 # (alerts.max_peak_penalty_buy) is never a BUY. `kind: school` periods are
 # ignored when you travel only in school holidays. Festival dates are
 # approximate: check before you book.
 peaks:
+  - {name: "Malaysian year-end school holidays", start: 2026-12-05, end: 2026-12-31, penalty: 5,  where: all, kind: school}
   - {name: "New Year holidays",                 start: 2026-12-27, end: 2027-01-03, penalty: 12, where: all}
   - {name: "Chinese New Year / Seollal",        start: 2027-02-04, end: 2027-02-10, penalty: 15, where: all}
   - {name: "Hari Raya Aidilfitri",              start: 2027-03-08, end: 2027-03-14, penalty: 10, where: all}
-  - {name: "Malaysian school break (Mar)",      start: 2027-03-06, end: 2027-03-14, penalty: 5,  where: all, kind: school}
-  - {name: "Singapore March school holidays",   start: 2027-03-13, end: 2027-03-21, penalty: 5,  where: all, kind: school}
+  - {name: "Malaysian school break (Mar)",      start: 2027-03-06, end: 2027-03-14, penalty: 3,  where: all, kind: school}
   - {name: "Japan cherry blossom rush",         start: 2027-03-25, end: 2027-04-07, penalty: 8,  where: Japan}
   - {name: "Taiwan Tomb Sweeping long weekend", start: 2027-04-02, end: 2027-04-05, penalty: 8,  where: Taiwan}
   - {name: "Japan Golden Week",                 start: 2027-04-29, end: 2027-05-05, penalty: 20, where: Japan}
-  - {name: "MY/SG mid-year school holidays",    start: 2027-05-22, end: 2027-06-27, penalty: 8,  where: all, kind: school}
+  - {name: "Malaysian mid-year school holidays", start: 2027-05-22, end: 2027-06-06, penalty: 5,  where: all, kind: school}
   - {name: "Japan Obon",                        start: 2027-08-13, end: 2027-08-16, penalty: 15, where: Japan}
-  - {name: "Singapore September school holidays", start: 2027-09-04, end: 2027-09-12, penalty: 5, where: all, kind: school}
+  - {name: "Malaysian school break (Aug–Sep)",  start: 2027-08-28, end: 2027-09-05, penalty: 3,  where: all, kind: school}
   - {name: "Korea Chuseok",                     start: 2027-09-14, end: 2027-09-16, penalty: 15, where: Korea}
   - {name: "China Golden Week (crowds and fares up in Japan, Korea, Taiwan)", start: 2027-10-01, end: 2027-10-07, penalty: 10, where: all}
   - {name: "Taiwan National Day long weekend",  start: 2027-10-08, end: 2027-10-11, penalty: 8,  where: Taiwan}
   - {name: "Kyoto/Tokyo autumn-leaf weekends",  start: 2027-11-20, end: 2027-11-28, penalty: 5,  where: Japan}
-  - {name: "MY/SG year-end school holidays",    start: 2027-11-20, end: 2027-12-31, penalty: 10, where: all, kind: school}
+  - {name: "Malaysian year-end school holidays", start: 2027-12-04, end: 2027-12-31, penalty: 5,  where: all, kind: school}
   - {name: "Japan New Year",                    start: 2027-12-28, end: 2028-01-04, penalty: 15, where: Japan}
 
 # When `watch` tells you to buy (see README: runs every 6 hours on GitHub).
