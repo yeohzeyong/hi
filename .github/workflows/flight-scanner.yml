@@ -28,6 +28,10 @@ on:
         description: "Only test what Google Flights answers (no alerts, nothing saved)"
         type: boolean
         default: false
+      auto:
+        description: "Started by the outside 2-hourly timer (GitHub's own schedule is often hours late or skipped)"
+        type: boolean
+        default: false
 
 env:
   PYTHONUNBUFFERED: "1"      # show progress in the log as it happens
@@ -126,8 +130,9 @@ jobs:
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
         run: |
           extra=""
-          # weekly digest: Sunday's first run (08:23 SG/MY time)
-          if [ "${{ inputs.digest }}" = "true" ] || { [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" = 7 ] && [ "$(date -u +%-H)" -lt 2 ]; }; then
+          # weekly digest: Sunday's first run (08:23 SG/MY time), whether GitHub's
+          # schedule or the outside timer (auto: true) started it
+          if [ "${{ inputs.digest }}" = "true" ] || { { [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.auto }}" = "true" ]; } && [ "$(date -u +%u)" = 7 ] && [ "$(date -u +%-H)" -lt 2 ]; }; then
             extra="--digest"
           fi
           python -m flightscan watch --from output/fares-*.json $extra

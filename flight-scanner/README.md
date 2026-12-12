@@ -358,6 +358,30 @@ Every scan writes `output/report.html`, which contains:
 2. Merge to the default branch. GitHub only runs schedules from there.
 3. **Actions → Flight scanner → Run workflow** runs a scan straight away. Tick
    "digest" to get the weekly summary too.
+4. **Add an outside timer. Don't count on GitHub's schedule alone.** In this
+   repo, GitHub ran the auction tracker's daily schedule 5 to 13 hours late.
+   It did not run the flight scanner's 2-hourly schedule even once in its
+   first 20 hours. GitHub says scheduled runs can be delayed, or dropped,
+   when it is busy. A free timer that starts the workflow every 2 hours
+   fixes this; the GitHub schedule stays as a backup.
+   1. GitHub → **Settings → Developer settings → Personal access tokens →
+      Fine-grained tokens → Generate new token**:
+      * only this repository;
+      * permission **Actions: Read and write**, nothing else;
+      * expiry 1 year. Put a reminder in your calendar to renew it.
+   2. On [cron-job.org](https://cron-job.org) (free), create a job:
+      * URL `https://api.github.com/repos/OWNER/REPO/actions/workflows/flight-scanner.yml/dispatches`
+      * method **POST**, every 2 hours at minute 23;
+      * headers `Authorization: Bearer <the token>`,
+        `Accept: application/vnd.github+json`,
+        `Content-Type: application/json`;
+      * body `{"ref": "<default branch>", "inputs": {"auto": "true"}}`.
+
+      `auto` tells the workflow the timer started it, so Sunday's first
+      run still sends the weekly digest. Paste the token only into
+      cron-job.org, never into a chat or a file.
+   3. Click **Test run** there. A new run should appear under Actions with
+      the event `workflow_dispatch`.
 
 The workflow saves the price history back to the repo after each run. That
 saved history *is* the baseline, so it gets better every day.
