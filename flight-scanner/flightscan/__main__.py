@@ -229,6 +229,8 @@ def _google_summary(g) -> None:
           f"{h.failed} failed) in {h.seconds:.0f}s"
           + (" · stopped at the per-run limit" if g.out_of_budget else "")
           + (" · gave up after repeated errors" if g.gave_up else ""))
+    if h.failed and h.last_error:
+        print(f"    last error: {h.last_error[:160]}")
 
 
 def _verify_with_google(fares: list[Fare], cfg: dict, g) -> list[Fare]:
