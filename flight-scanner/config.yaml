@@ -90,12 +90,16 @@ google:
   # inside the workflow's 30-minute timeout. Each run re-checks the best dates
   # found so far (recheck_share of the budget) and spends the rest on new
   # dates in the city-months checked least recently (see README).
-  max_requests_per_run: 60
+  max_requests_per_run: 60      # one job (no --shard)
+  # Split runs (scan --shard I/N, one job per runner and IP): Google starts
+  # bot-checking at about 30 requests in a row from one IP, so each job makes
+  # at most this many; 4 jobs x 30 = 120 searches per run.
+  requests_per_job: 30
   time_budget_minutes: 18
   request_timeout_seconds: 25
   recheck_share: 0.4
   dead_route_after_empty: 3     # no direct flights 3 times in a row: try weekly
-  verify_top: 15                # with a token: how many cache finds to re-price live
+  verify_top: 10                # with a token: how many cache finds to re-price live (first job)
 
 # Google's own verdict on a price ("low / typical / high" and the typical range
 # for your dates), through SerpApi. Optional: set the SERPAPI_KEY secret
@@ -250,6 +254,9 @@ alerts:
   budget_family_total: 900    # never alert above this (S$ per person in per-person mode)...
   error_fare: 0.40            # ...unless it is 40%+ under normal: possible mistake fare
   snapshot_min_fares: 8       # from the first scan: 40%+ under the other dates of that month
+  # Steal prices: S$ per person, return, direct. A fare at or under these is
+  # sent from the very first scan, with no history needed (also in patient mode).
+  steal_price_per_person: {Japan: 280, Korea: 250, Taiwan: 170, Australia: 320}
   # Promotions: one airline 20%+ under normal on 3+ routes/months in one scan
   promo_min_routes: 3
   promo_min_discount: 0.20

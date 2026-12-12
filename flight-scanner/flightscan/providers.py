@@ -247,14 +247,19 @@ def _default_fetch(params: dict):
     )
     # Same request as fast_flights.get_flights, plus a timeout: without one a
     # single stuck request can hold the job until GitHub kills it.
-    client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
-                    cookie_store=True, timeout=params.get("timeout", 25))
-    res = client.get("https://www.google.com/travel/flights", params=q.params())
-    if res.status_code == 429:
-        raise GoogleBlocked("Google rate limit (HTTP 429)")
-    if "<title>Verifying" in (res.text or "")[:5000]:
-        raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
-    return parse(res.text), q.url()
+    # A bot-check page is often a one-off for that session: try once more with
+    # a fresh client and no cookies (as punitarani/fli does) before giving up.
+    for attempt in range(2):
+        client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
+                        cookie_store=True, timeout=params.get("timeout", 25))
+        res = client.get("https://www.google.com/travel/flights", params=q.params())
+        if res.status_code == 429:
+            raise GoogleBlocked("Google rate limit (HTTP 429)")
+        if "<title>Verifying" not in (res.text or "")[:5000]:
+            return parse(res.text), q.url()
+        if attempt == 0:
+            time.sleep(1.5)
+    raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
 
 
 class NoFlights(Exception):

@@ -152,7 +152,13 @@ merely cheap (BUY, BUY SOON). It messages only on:
      cities or countries, from the last 3 days, return tickets only, are
      forwarded once each.
      These are not checked for weather or leave, so check the dates.
-3. **Promotions**: one airline far below normal on several routes at once.
+3. **Steal prices**, from the very first scan: a fixed price per country
+   (`alerts.steal_price_per_person`: Japan S$280, Korea S$250, Taiwan S$170,
+   Australia S$320, per person, return, direct).
+4. **Promotions**: one airline far below normal on several routes at once.
+
+One message per city: other good dates for the same city are listed in it
+(➕), with a Google Flights and a Skyscanner Singapore link to check.
 
 Mistake fares usually last hours, which is why the scan runs every 2 hours.
 When one comes: book on the airline's own site if the price is the same there,
@@ -271,7 +277,7 @@ an option for a personal scanner.
 
 A Google Flights search prices **one** date pair and takes seconds, and too
 many in a row get the runner blocked. There are about 180 date pairs per city
-and month, and 72 comfortable city-months. Checking everything every run
+and month, and 152 comfortable city-months. Checking everything every run
 is impossible, so each run spends a fixed budget wisely
 (`google.max_requests_per_run`, default 60, with an 18-minute time limit):
 
@@ -284,6 +290,19 @@ is impossible, so each run spends a fixed budget wisely
    Every city-month gets checked within a day.
 3. **Skip dead routes.** A route that keeps coming back with no direct flights
    is tried only once a week.
+
+**More searches per run: split jobs.** Google starts bot-checking after about
+30 requests in a row from one IP (measured by affromero/flight-finder), and on
+GitHub about a third to a half of our searches got a "Verifying..." page.
+`scan --shard I/N` runs part I of N: every job makes the same plan and takes
+every N-th search, at most `google.requests_per_job` (30) each, and job 0 also
+reads the fare cache. Run them as parallel jobs, each on its own runner and
+IP, and merge them with `watch --from fares-*.json`. Four jobs give 120
+searches per run, about 1,400 a day. A bot-check page is also tried once more
+with a fresh session before it counts as a failure (as punitarani/fli does).
+
+**Coverage.** Every run logs, and the weekly digest shows, how many of the
+city-months were checked in the last 24 hours and which were not.
 
 When Google stops answering, the run pauses once (30 s) and then gives up
 until the next run, instead of waiting minutes. It always finishes well
@@ -387,7 +406,10 @@ I read these GitHub projects before building this:
 | [sportiz91/flight-digests](https://github.com/sportiz91/flight-digests) | GitHub Actions + Telegram with price history committed to the repo. **Split jobs:** the scraper runs in a job that holds no secrets, and the job with the Telegram token never installs it. Versions pinned. |
 | [nikosklms/FareBot](https://github.com/nikosklms/FareBot) | Polite request pacing with backoff (1 → 15 min) when rate-limited; a health check that reports once when the scraper breaks and once when it is fixed; checks no more often than every 6 hours |
 | [brunoteixeiralc/bsb_track_price](https://github.com/brunoteixeiralc/bsb_track_price) | Anti-spam (re-alert only on a further drop); a statistical **mistake-fare detector** that overrides the budget cap; buy / wait verdicts; a weekly report |
-| [affromero/flight-finder](https://github.com/affromero/flight-finder) | A chain of price sources (cheap cache first, then live re-pricing); price evolution charts |
+| [affromero/flight-finder](https://github.com/affromero/flight-finder) | A chain of price sources (cheap cache first, then live re-pricing); its measurement that Google rate-limits at about 30 requests per IP, which led to the split jobs |
+| [punitarani/fli](https://github.com/punitarani/fli) (3.5k★) | Retry a "Verifying..." bot check once with a fresh session. Also why there is no shortcut: since Aug 2026 Google's price-calendar API needs a browser-made token, so every date costs one page |
+| [salamon30/flight-deal-alert](https://github.com/salamon30/flight-deal-alert) | Fixed **steal prices** per region that alert before any history exists; one message per city with its other cheap dates; deal-site feeds |
+| [mayscraft/flight-deal-radar](https://github.com/mayscraft/flight-deal-radar), [ckm1268-cell/FlightsPricingTracker](https://github.com/ckm1268-cell/FlightsPricingTracker) | SIN and KUL trackers on the fare cache; a second booking site (Skyscanner) linked in every alert |
 
 What none of them had, and this one adds:
 * a **weather comfort filter**;
@@ -396,7 +418,15 @@ What none of them had, and this one adds:
 * **whole-trip cost per day** (hotel and spending), not just the fare;
 * **school-holiday windows**, so families are not shown dates they cannot use;
 * Google's own **low/typical/high** verdict, as a second opinion on the baseline;
-* a "**cheap AND valuable**" rule before anything says BUY.
+* a "**cheap AND valuable**" rule before anything says BUY;
+* dates that fit **your leave** (weekdays, Singapore public holidays), with
+  Malaysian school and public holidays marked.
+
+Ideas seen but not used (yet): a dashboard on GitHub Pages; price charts in
+alerts; keeping the price history in the Actions cache instead of commits;
+Ryanair/Wizz-style airline APIs (none for AirAsia, Scoot or Jetstar);
+residential proxies or browsers to get past Google's bot checks (cost money);
+hidden-city fares (against airline rules).
 
 ## Limits: read before booking
 
