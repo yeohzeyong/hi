@@ -28,6 +28,7 @@ from pathlib import Path
 from .baseline import (Verdict, baseline_for, cheap_under, detect_promos, month_name, promo_under,
                        sale_seasons, verdict)
 from . import insights
+from . import currency as cur
 from .scoring import Trip, travel_windows
 
 KEEP_SAMPLES = 720  # per route-month: about 2 months of scans every 2 hours
@@ -50,11 +51,22 @@ def load_history(path: Path) -> dict:
     for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "health", "insights",
               "checked", "best_dates"):
         hist.setdefault(k, {})
+    # Prices saved in another currency (the scanner used ringgit before
+    # Singapore dollars) would wreck the baseline: start the prices afresh.
+    # Which routes have flights, the deal feeds and health are kept.
+    was = hist.get("currency", "MYR" if hist["routes"] or hist["best_dates"] else cur.CODE)
+    if was != cur.CODE:
+        print(f"  price history was in {was}; starting it afresh in {cur.CODE}")
+        for k in ("routes", "alerted", "alerted_routes", "promos", "bootstrap", "insights",
+                  "best_dates"):
+            hist[k] = {}
+    hist["currency"] = cur.CODE
     return hist
 
 
 def save_history(path: Path, hist: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    hist.setdefault("currency", cur.CODE)
     path.write_text(json.dumps(hist, indent=1, sort_keys=True), encoding="utf-8")
 
 
@@ -213,8 +225,8 @@ def solo(party: dict) -> bool:
 
 def price_text(t: Trip, party: dict) -> str:
     if solo(party):
-        return f"RM {t.family_total:,.0f} per person, return"
-    return f"RM {t.family_total:,.0f} for the family"
+        return f"{cur.SYM}{t.family_total:,.0f} per person, return"
+    return f"{cur.SYM}{t.family_total:,.0f} for the family"
 
 
 def leave_text(t: Trip) -> str:
@@ -238,23 +250,23 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
         *([f"🗓️ {leave_text(t)}"] if leave_text(t) else []),
         f"{' / '.join(f.extra.get('airline_names') or [f.airline])}"
         f"{' (budget)' if t.budget_airline else ''}, {_stops(f)}",
-        (f"💰 RM {t.family_total:,.0f} per person, return, {_stops(f)}" if solo(party) else
-         f"💰 Family total RM {t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)"),
+        (f"💰 {cur.SYM}{t.family_total:,.0f} per person, return, {_stops(f)}" if solo(party) else
+         f"💰 Family total {cur.SYM}{t.family_total:,.0f} ({party['adults']}A+{party['children']}C, all-in)"),
     ]
     if b:
-        lines.append(f"📊 Normal RM {b.median:,.0f} · cheap under RM {cheap_under(b, rules):,.0f} · "
-                     f"promo under RM {promo_under(b, rules):,.0f} ({b.source}, {b.confidence} confidence)")
+        lines.append(f"📊 Normal {cur.SYM}{b.median:,.0f} · cheap under {cur.SYM}{cheap_under(b, rules):,.0f} · "
+                     f"promo under {cur.SYM}{promo_under(b, rules):,.0f} ({b.source}, {b.confidence} confidence)")
         if v.saving and v.saving > 0:
-            lines.append(f"   You save about RM {v.saving:,.0f}")
+            lines.append(f"   You save about {cur.SYM}{v.saving:,.0f}")
     if t.extras_part:
-        lines.append(f"   includes RM {t.extras_part:,.0f} for bags, meals, seats")
+        lines.append(f"   includes {cur.SYM}{t.extras_part:,.0f} for bags, meals, seats")
     if t.pax > 1:
-        lines.append(f"   fare alone: RM {t.fare_part / max(1, t.pax):,.0f} per person, return")
+        lines.append(f"   fare alone: {cur.SYM}{t.fare_part / max(1, t.pax):,.0f} per person, return")
     if t.transfer_part:
-        lines.append(f"   includes RM {t.transfer_part:,.0f} to get to Singapore")
+        lines.append(f"   includes {cur.SYM}{t.transfer_part:,.0f} to get to Singapore")
     if t.hotel_part:
-        lines.append(f"🏨 Whole trip ≈ RM {t.trip_total:,.0f} (≈ RM {t.per_day:,.0f}/day) with "
-                     f"hotel ~RM {t.hotel_part:,.0f} and spending ~RM {t.daily_part:,.0f} (estimates)")
+        lines.append(f"🏨 Whole trip ≈ {cur.SYM}{t.trip_total:,.0f} (≈ {cur.SYM}{t.per_day:,.0f}/day) with "
+                     f"hotel ~{cur.SYM}{t.hotel_part:,.0f} and spending ~{cur.SYM}{t.daily_part:,.0f} (estimates)")
     lines.append(f"☀️ Weather comfort {t.comfort}/100"
                  + (f" · {', '.join(t.weather_notes)}" if t.weather_notes else ""))
     for n in t.notes:
@@ -302,11 +314,12 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
         trend = ""
         if old:
             diff = t.family_total - old[-1]
-            trend = f" ({'▲' if diff > 0 else '▼'} RM {abs(diff):,.0f} vs last week)" if abs(diff) >= 50 else " (flat)"
-        whole = f", trip ≈ RM {t.trip_total:,.0f}" if t.hotel_part else ""
+            trend = (f" ({'▲' if diff > 0 else '▼'} {cur.SYM}{abs(diff):,.0f} vs last week)"
+                     if abs(diff) >= 0.03 * t.family_total else " (flat)")
+        whole = f", trip ≈ {cur.SYM}{t.trip_total:,.0f}" if t.hotel_part else ""
         lv = f", {t.leave} days leave" if t.leave else ""
-        what = (f"RM {t.family_total:,.0f} pp" if solo(cfg["party"]) else
-                f"flights RM {t.family_total:,.0f}")
+        what = (f"{cur.SYM}{t.family_total:,.0f} pp" if solo(cfg["party"]) else
+                f"flights {cur.SYM}{t.family_total:,.0f}")
         lines.append(f"• {city}: {what} from {t.fare.origin}, "
                      f"{t.fare.depart:%a %d %b}–{t.fare.ret:%a %d %b}{lv}{trend}{whole} → {v.action if v else '?'}")
     if trips and cfg.get("weights", {}).get("mode") == "price":
@@ -318,7 +331,7 @@ def format_digest(trips: list[Trip], hist: dict, cfg: dict) -> str:
     elif trips:
         top = trips[0]   # best value overall
         lines.append(f"⭐ Best value: {top.fare.origin} → {top.city} {top.fare.depart:%d %b}–"
-                     f"{top.fare.ret:%d %b} (≈ RM {top.per_day:,.0f} per holiday day, all-in). "
+                     f"{top.fare.ret:%d %b} (≈ {cur.SYM}{top.per_day:,.0f} per holiday day, all-in). "
                      "Tip: open it in Google Flights and switch on 'Track prices' for a second "
                      "pair of eyes.")
     for s in sale_seasons(cfg):

@@ -184,7 +184,7 @@ def test_lookup_asks_for_the_exact_family_search(family_cfg):
     ins = insights.lookup(t, cfg, "k", s)
     p = s.calls[0]
     assert p["engine"] == "google_flights" and p["arrival_id"] == "NRT,HND"
-    assert p["stops"] == 1 and p["adults"] == 2 and p["children"] == 2 and p["currency"] == "MYR"
+    assert p["stops"] == 1 and p["adults"] == 2 and p["children"] == 2 and p["currency"] == "SGD"
     assert ins["level"] == "low" and ins["typical_low"] == 4500 and ins["typical_high"] == 6000
 
 
@@ -593,6 +593,7 @@ def test_price_ranking_prefers_weekends_and_holidays_when_close(cfg):
                    _dest(cfg, "TPE"), cfg)                     # both weekends but RM 100 more
     for t in (a, b, c):
         t.comfort = 90
+    cfg["weights"]["prefer_within"] = 50
     ranked = rank([c, a, b], cfg["weights"])
     assert [t.family_total for t in ranked] == [630, 600, 700]
     assert "cheapest" in a.tags and "cheapest" not in b.tags
@@ -614,7 +615,7 @@ def test_per_person_alert(cfg):
     b = _base(900, 800, 700, "history")
     v = verdict(t, b, RULES, date(2027, 1, 1))
     text = format_alert(Deal(t, v), cfg["party"], "https://example.test", cfg.get("alerts"))
-    assert "RM 630 per person, return, direct" in text
+    assert "S$630 per person, return, direct" in text
     assert "6 days of leave, both weekends, 🎉 Good Friday" in text
     assert "family" not in text.lower()
 
@@ -771,5 +772,33 @@ def test_close_prices_prefer_dates_clear_of_malaysian_holidays(cfg):
     far = build_trip(Fare("KUL", "SEL", date(2027, 10, 16), date(2027, 10, 26), 990, "D7", 0, 0), dest, cfg)
     assert busy.busy and not calm.busy
     calm.comfort = busy.comfort = far.comfort = 90
+    cfg["weights"]["prefer_within"] = 50
     assert rank([busy, calm], cfg["weights"])[0] is calm        # RM 30 dearer, but quieter
     assert rank([busy, far], cfg["weights"])[0] is busy         # RM 90 dearer: price wins
+
+
+def test_prices_are_in_singapore_dollars(cfg, tmp_path):
+    import json
+    from flightscan import currency
+    from flightscan.watch import load_history
+    assert currency.CODE == "SGD" and currency.fmt(1234.4) == "S$1,234"
+    old = tmp_path / "h.json"        # ringgit history from before the switch
+    old.write_text(json.dumps({"routes": {"KUL-TPE-2027-01": {"samples": [["x", 900]]}},
+                               "best_dates": {"a": []}, "feeds_seen": {"l": "t"},
+                               "checked": {"KUL-TPE-2027-01": 3}}))
+    h = load_history(old)
+    assert h["routes"] == {} and h["best_dates"] == {} and h["currency"] == "SGD"
+    assert h["feeds_seen"] == {"l": "t"} and h["checked"] == {"KUL-TPE-2027-01": 3}
+    h["routes"]["x"] = {"samples": []}
+    old.write_text(json.dumps(h))
+    assert load_history(old)["routes"] == {"x": {"samples": []}}       # kept once in SGD
+
+
+def test_australia_is_searched_in_its_good_months(cfg):
+    from flightscan.climate import comfortable_months
+    codes = {d["code"] for d in cfg["destinations"] if d["country"] == "Australia"}
+    assert codes == {"SYD", "MEL", "BNE", "PER", "OOL", "ADL"}
+    dest = {d["code"]: d for d in cfg["destinations"]}
+    perth = comfortable_months(dest["PER"]["climate"], cfg["search"].get("min_weather_score", 70))
+    assert 9 in perth and 1 not in perth                  # spring yes, summer heat no
+    assert all(c in cfg["baseline_guess"]["per_person"] for c in codes)

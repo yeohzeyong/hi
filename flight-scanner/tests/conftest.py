@@ -15,6 +15,7 @@ def family_cfg():
     cfg["party"].update(adults=2, children=2)
     cfg["budget_extras_per_person"] = {"meals": 80, "seats": 100}
     cfg["budget_checked_bags"] = 2
+    cfg["budget_checked_bag_price"] = 300
     cfg["origins"]["SIN"]["extra_cost_per_person"] = 150
     cfg["weights"]["mode"] = "value"
     cfg.pop("trip", None)

@@ -1,7 +1,7 @@
 """Price baseline: what is normal, cheap and promotion-level for each route
 and month, and the buy / wait verdict that follows from it.
 
-All amounts are family totals in MYR for the party in config.yaml, so they
+All amounts are family totals in the configured currency (SGD) for the party in config.yaml, so they
 compare directly with Trip.family_total.
 
 Where the baseline comes from, best first:
@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .climate import MONTHS
+from . import currency as cur
 
 CONFIDENCE = {"history": "high", "route": "medium", "fare cache": "medium", "guess": "low"}
 
@@ -175,7 +176,7 @@ def verdict(trip, b: Baseline | None, rules: dict, today: date | None = None,
     days = (trip.fare.depart - today).days
     g_note = None
     if google and insight and insight.get("typical_low"):
-        g_note = (f"Google: {google} price (typical RM {insight['typical_low']:,.0f}"
+        g_note = (f"Google: {google} price (typical {cur.SYM}{insight['typical_low']:,.0f}"
                   f"–{insight['typical_high']:,.0f} for these flights)")
     elif google:
         g_note = f"Google: prices are {google} now"
@@ -187,9 +188,9 @@ def verdict(trip, b: Baseline | None, rules: dict, today: date | None = None,
     saving = (b.median - total) if b else None
     reasons = []
     if b and saving > 0:
-        reasons.append(f"{saving / b.median:.0%} under the normal RM {b.median:,.0f}")
+        reasons.append(f"{saving / b.median:.0%} under the normal {cur.SYM}{b.median:,.0f}")
     elif b:
-        reasons.append(f"normal price is RM {b.median:,.0f}")
+        reasons.append(f"normal price is {cur.SYM}{b.median:,.0f}")
     if b and b.source == "guess":
         reasons.append("baseline is still a rough guess")
     if g_note:

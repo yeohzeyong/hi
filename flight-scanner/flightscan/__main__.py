@@ -25,6 +25,7 @@ from .providers import (DemoProvider, Fare, GoogleFlightsProvider, ProviderError
                         TravelpayoutsProvider)
 from .report import google_flights_link, print_seasons, print_trips, write_html
 from . import insights
+from . import currency as cur
 from .scoring import build_trip, in_windows, rank, travel_windows, window_months
 from . import leave
 from .planner import plan_google, remember
@@ -36,7 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def load_config(path: Path) -> dict:
     with open(path, encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+        cfg = yaml.safe_load(fh)
+    cur.configure(cfg)
+    return cfg
 
 
 def upcoming_months(n: int, today: date | None = None) -> list[str]:
@@ -317,9 +320,15 @@ def watch_once(args, cfg) -> int:
     for f in scan["fares"]:
         sources[f.source] = sources.get(f.source, 0) + 1
     print("  sources: " + ", ".join(f"{k} {v}" for k, v in sorted(sources.items())))
-    for t in trips[:8]:
+    shown = set()
+    for t in trips:
         f = t.fare
-        print(f"    RM {t.family_total:>6,.0f}  {f.origin}→{f.destination} {f.depart:%a %d %b}–"
+        if (f.origin, f.destination, f.depart, f.ret) in shown:
+            continue                       # the same dates on another airline
+        shown.add((f.origin, f.destination, f.depart, f.ret))
+        if len(shown) > 8:
+            break
+        print(f"    {cur.SYM}{t.family_total:>6,.0f}  {f.origin}→{f.destination} {f.depart:%a %d %b}–"
               f"{f.ret:%a %d %b %Y}  {f.airline:<3} {f.source:<13} {t.leave} leave, comfort {t.comfort}")
     hist_path = _history_path(args)
     hist = load_history(hist_path)
@@ -389,7 +398,7 @@ def cmd_baseline(args, cfg) -> int:
         n = bootstrap(hist, cfg, jobs)
         save_history(hist_path, hist)
         print(f"Seeded the baseline for {n} route-months from the fare cache.")
-    print(f"\nPrice baseline · family total, MYR · {cfg['party']['adults']} adults + "
+    print(f"\nPrice baseline · {cur.CODE} · {cfg['party']['adults']} adults + "
           f"{cfg['party']['children']} children · direct only\n")
     print(f"{'route':<11}{'month':<10}{'normal':>9}{'cheap <':>9}{'promo <':>9}  {'from':<11}{'scans':>5}")
     for origin, dest, month in jobs:

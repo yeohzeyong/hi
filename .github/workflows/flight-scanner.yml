@@ -1,6 +1,6 @@
 name: Flight scanner
 
-# Every 2 hours: scan KUL/SIN -> Japan, Korea & Taiwan (direct, comfortable months),
+# Every 2 hours: scan KUL/SIN -> Japan, Korea, Taiwan & Australia (direct, comfortable months),
 # update the price baseline and send a Telegram message only when a trip is
 # cheap AND worth it, or an airline promotion shows up. Sunday mornings also
 # send a weekly digest.
