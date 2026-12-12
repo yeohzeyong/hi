@@ -5,7 +5,7 @@ often before any price cache sees them. They publish RSS feeds. Each run reads
 those feeds and alerts on posts that:
 
 * leave from one of your origins (Kuala Lumpur or Singapore),
-* go to one of your countries or cities (Japan, Korea, Taiwan, Tokyo, ...),
+* go to one of your countries or cities (Japan, Korea, Taiwan, Australia, Tokyo, ...),
 * are recent (posted within `max_age_days`), and
 * were not alerted before (remembered in the price history for 30 days).
 

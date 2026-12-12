@@ -25,6 +25,7 @@ from .providers import (DemoProvider, Fare, GoogleFlightsProvider, ProviderError
                         TravelpayoutsProvider)
 from .report import google_flights_link, print_seasons, print_trips, write_html
 from . import insights
+from . import currency as cur
 from .scoring import build_trip, in_windows, rank, travel_windows, window_months
 from . import leave
 from .planner import plan_google, remember
@@ -36,7 +37,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def load_config(path: Path) -> dict:
     with open(path, encoding="utf-8") as fh:
-        return yaml.safe_load(fh)
+        cfg = yaml.safe_load(fh)
+    cur.configure(cfg)
+    return cfg
 
 
 def upcoming_months(n: int, today: date | None = None) -> list[str]:
@@ -129,6 +132,15 @@ def fetch_fares(args, cfg) -> dict | None:
         fares, name = run(DemoProvider((s["nights_min"], s["nights_max"]), windows=windows,
                                        cfg=cfg)), "demo"
     elif source == "travelpayouts" or (source == "auto" and token):
+        shard, shards = _shard(args)
+        if shard > 0 and source == "auto" and _google_available():
+            # the other parallel jobs only explore with Google
+            g = GoogleFlightsProvider(cfg, windows=windows)
+            more, checked = _explore_with_google(g, jobs, load_history(_history_path(args)),
+                                                 cfg, windows, max_t, (shard, shards))
+            _google_summary(g)
+            return {"fares": more, "months": months, "provider": "travelpayouts + google",
+                    "health": g.health.to_dict(), "checked": checked}
         try:
             fares = run(TravelpayoutsProvider(markets=_markets(cfg)))
         except ProviderError as e:
@@ -144,7 +156,7 @@ def fetch_fares(args, cfg) -> dict | None:
             g = GoogleFlightsProvider(cfg, windows=windows)
             fares = _verify_with_google(fares, cfg, g)
             more, checked = _explore_with_google(g, jobs, load_history(_history_path(args)),
-                                                 cfg, windows, max_t)
+                                                 cfg, windows, max_t, (shard, shards))
             _google_summary(g)
             return {"fares": fares + more, "months": months, "provider": "travelpayouts + google",
                     "health": g.health.to_dict(), "checked": checked}
@@ -156,7 +168,7 @@ def fetch_fares(args, cfg) -> dict | None:
             return None
         g = GoogleFlightsProvider(cfg, windows=windows)
         fares, checked = _explore_with_google(g, jobs, load_history(_history_path(args)),
-                                              cfg, windows, max_t)
+                                              cfg, windows, max_t, _shard(args))
         _google_summary(g)
         return {"fares": fares, "months": months, "provider": "google",
                 "health": g.health.to_dict(), "checked": checked}
@@ -166,12 +178,29 @@ def fetch_fares(args, cfg) -> dict | None:
     return {"fares": fares, "months": months, "provider": name, "health": health}
 
 
-def _explore_with_google(g, jobs, hist, cfg, windows, max_t):
+def _shard(args) -> tuple[int, int]:
+    try:
+        i, n = (int(x) for x in str(getattr(args, "shard", "0/1") or "0/1").split("/"))
+    except ValueError:
+        raise SystemExit("--shard must look like 0/4")
+    if not 0 <= i < n:
+        raise SystemExit("--shard I/N needs 0 <= I < N")
+    return i, n
+
+
+def _explore_with_google(g, jobs, hist, cfg, windows, max_t, shard=(0, 1)):
     """Spend what is left of Google's budget on the planner's date pairs.
-    Returns (fares, checked)."""
+    With shards, every parallel job makes the same plan for all of them (same
+    history, same clock slot) and takes every N-th search. Returns (fares, checked)."""
     if g.gave_up or g.out_of_budget:
         return [], {}
-    plan = plan_google(jobs, hist, cfg, g, windows=windows)
+    i, n = shard
+    if n > 1:
+        per_job = cfg.get("google", {}).get("requests_per_job", 30)
+        g.max_requests = min(g.max_requests, per_job)
+        cfg = copy.deepcopy(cfg)
+        cfg.setdefault("google", {})["max_requests_per_run"] = per_job * n
+    plan = plan_google(jobs, hist, cfg, g, windows=windows)[i::n]
     n_re = sum(1 for p in plan if p[4] == "recheck")
     print(f"  plan: re-check {n_re} best-known date pairs, explore {len(plan) - n_re} new ones")
     fares, checked = [], {}
@@ -200,6 +229,8 @@ def _google_summary(g) -> None:
           f"{h.failed} failed) in {h.seconds:.0f}s"
           + (" · stopped at the per-run limit" if g.out_of_budget else "")
           + (" · gave up after repeated errors" if g.gave_up else ""))
+    if h.failed and h.last_error:
+        print(f"    last error: {h.last_error[:160]}")
 
 
 def _verify_with_google(fares: list[Fare], cfg: dict, g) -> list[Fare]:
@@ -254,6 +285,56 @@ def to_trips(fares: list[Fare], cfg: dict, stats: dict | None = None):
     return rank(trips, cfg["weights"])
 
 
+def coverage(hist: dict, jobs, trips, hours: float = 24) -> str:
+    """How much of the search space was looked at lately: city-months that got
+    a live Google search or a fare-cache price in the last `hours`."""
+    now = datetime.now(timezone.utc)
+    wanted = {f"{o}-{d['code']}-{m}" for o, d, m in jobs}
+    recent = set()
+    for rk, c in (hist.get("checked") or {}).items():
+        try:
+            if (now - datetime.fromisoformat(c.get("at", ""))).total_seconds() < hours * 3600:
+                recent.add(rk)
+        except (TypeError, ValueError):
+            pass
+    priced = {t.route_key for t in trips}
+    seen = (recent | priced) & wanted
+    missing = sorted(wanted - seen)
+    text = (f"Coverage: {len(seen)} of {len(wanted)} city-months checked in the last "
+            f"{hours:.0f} h ({len(priced & wanted)} with prices this run)")
+    if missing:
+        text += "; not yet: " + ", ".join(missing[:6]) + (" …" if len(missing) > 6 else "")
+    return text
+
+
+def merge_scans(scans: list[dict]) -> dict:
+    """Put the parallel jobs' scans back together."""
+    from .providers import Health
+    if len(scans) == 1:
+        return scans[0]
+    h, checked, fares = Health(), {}, []
+    err = ""
+    for s in scans:
+        fares += s["fares"]
+        for k, v in (s.get("checked") or {}).items():
+            checked[k] = checked.get(k, 0) + v
+        d = s.get("health") or {}
+        h.requests += d.get("requests", 0)
+        h.ok += d.get("ok", 0)
+        h.empty += d.get("empty", 0)
+        h.failed += d.get("failed", 0)
+        h.seconds += d.get("seconds", 0)
+        h.blocked = h.blocked or d.get("blocked", False)
+        err = d.get("last_error") or err
+    h.last_error = err
+    if h.broken:
+        checked = {}
+    providers = sorted({s.get("provider", "") for s in scans}, key=len, reverse=True)
+    print(f"Merged {len(scans)} scans: {len(fares)} fares; Google {h.requests} requests, {h.ok} ok")
+    return {"fares": fares, "months": scans[0].get("months", []), "provider": providers[0],
+            "health": h.to_dict() if h.requests else None, "checked": checked}
+
+
 def save_scan(path: Path, scan: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({**scan, "fares": [f.to_dict() for f in scan["fares"]],
@@ -275,7 +356,8 @@ def _history_path(args) -> Path:
 
 def _get_scan(args, cfg):
     if getattr(args, "from_file", None):
-        return load_scan(Path(args.from_file))
+        files = args.from_file if isinstance(args.from_file, list) else [args.from_file]
+        return merge_scans([load_scan(Path(f)) for f in files])
     scan = fetch_fares(args, cfg)
     if scan and getattr(args, "save", None):
         save_scan(Path(args.save), scan)
@@ -317,9 +399,15 @@ def watch_once(args, cfg) -> int:
     for f in scan["fares"]:
         sources[f.source] = sources.get(f.source, 0) + 1
     print("  sources: " + ", ".join(f"{k} {v}" for k, v in sorted(sources.items())))
-    for t in trips[:8]:
+    shown = set()
+    for t in trips:
         f = t.fare
-        print(f"    RM {t.family_total:>6,.0f}  {f.origin}→{f.destination} {f.depart:%a %d %b}–"
+        if (f.origin, f.destination, f.depart, f.ret) in shown:
+            continue                       # the same dates on another airline
+        shown.add((f.origin, f.destination, f.depart, f.ret))
+        if len(shown) > 8:
+            break
+        print(f"    {cur.SYM}{t.family_total:>6,.0f}  {f.origin}→{f.destination} {f.depart:%a %d %b}–"
               f"{f.ret:%a %d %b %Y}  {f.airline:<3} {f.source:<13} {t.leave} leave, comfort {t.comfort}")
     hist_path = _history_path(args)
     hist = load_history(hist_path)
@@ -348,10 +436,12 @@ def watch_once(args, cfg) -> int:
         from . import feeds
         for p in feeds.check(hist, cfg):
             msgs.append(Msg(feeds.format_post(p), [("🔎 See the deal", p.link)]))
-    if args.digest and trips:
-        msgs.append(Msg(format_digest(trips, hist, cfg)))
     update_history(trips, hist, deals, promos)
     remember(hist, trips, scan.get("checked", {}))
+    cov = coverage(hist, _months_and_jobs(args, cfg)[1], trips)
+    print("  " + cov)
+    if args.digest and trips:
+        msgs.append(Msg(format_digest(trips, hist, cfg) + "\n\n🔭 " + cov))
     save_history(hist_path, hist)
 
     out = Path(args.out)
@@ -389,7 +479,7 @@ def cmd_baseline(args, cfg) -> int:
         n = bootstrap(hist, cfg, jobs)
         save_history(hist_path, hist)
         print(f"Seeded the baseline for {n} route-months from the fare cache.")
-    print(f"\nPrice baseline · family total, MYR · {cfg['party']['adults']} adults + "
+    print(f"\nPrice baseline · {cur.CODE} · {cfg['party']['adults']} adults + "
           f"{cfg['party']['children']} children · direct only\n")
     print(f"{'route':<11}{'month':<10}{'normal':>9}{'cheap <':>9}{'promo <':>9}  {'from':<11}{'scans':>5}")
     for origin, dest, month in jobs:
@@ -449,8 +539,10 @@ def main(argv=None) -> int:
         sc.add_argument("--allow-stops", action="store_true", help="also allow one-stop flights")
         sc.add_argument("--history", help="price history file (default data/price_history.json)")
         sc.add_argument("--save", metavar="FILE", help="save the raw fares as JSON")
-        sc.add_argument("--from", dest="from_file", metavar="FILE",
-                        help="use fares saved with --save instead of searching")
+        sc.add_argument("--from", dest="from_file", metavar="FILE", nargs="+",
+                        help="use fares saved with --save instead of searching (several: merged)")
+        sc.add_argument("--shard", default="0/1", metavar="I/N",
+                        help="run part I of N of the Google searches (parallel jobs, own IPs)")
         sc.add_argument("--out", default=str(ROOT / "output" / "report.html"))
 
     sc = sub.add_parser("scan", help="find and rank flights with buy/wait verdicts")

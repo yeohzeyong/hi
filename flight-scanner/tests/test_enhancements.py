@@ -184,7 +184,7 @@ def test_lookup_asks_for_the_exact_family_search(family_cfg):
     ins = insights.lookup(t, cfg, "k", s)
     p = s.calls[0]
     assert p["engine"] == "google_flights" and p["arrival_id"] == "NRT,HND"
-    assert p["stops"] == 1 and p["adults"] == 2 and p["children"] == 2 and p["currency"] == "MYR"
+    assert p["stops"] == 1 and p["adults"] == 2 and p["children"] == 2 and p["currency"] == "SGD"
     assert ins["level"] == "low" and ins["typical_low"] == 4500 and ins["typical_high"] == 6000
 
 
@@ -593,6 +593,7 @@ def test_price_ranking_prefers_weekends_and_holidays_when_close(cfg):
                    _dest(cfg, "TPE"), cfg)                     # both weekends but RM 100 more
     for t in (a, b, c):
         t.comfort = 90
+    cfg["weights"]["prefer_within"] = 50
     ranked = rank([c, a, b], cfg["weights"])
     assert [t.family_total for t in ranked] == [630, 600, 700]
     assert "cheapest" in a.tags and "cheapest" not in b.tags
@@ -614,7 +615,7 @@ def test_per_person_alert(cfg):
     b = _base(900, 800, 700, "history")
     v = verdict(t, b, RULES, date(2027, 1, 1))
     text = format_alert(Deal(t, v), cfg["party"], "https://example.test", cfg.get("alerts"))
-    assert "RM 630 per person, return, direct" in text
+    assert "S$630 per person, return, direct" in text
     assert "6 days of leave, both weekends, 🎉 Good Friday" in text
     assert "family" not in text.lower()
 
@@ -771,5 +772,106 @@ def test_close_prices_prefer_dates_clear_of_malaysian_holidays(cfg):
     far = build_trip(Fare("KUL", "SEL", date(2027, 10, 16), date(2027, 10, 26), 990, "D7", 0, 0), dest, cfg)
     assert busy.busy and not calm.busy
     calm.comfort = busy.comfort = far.comfort = 90
+    cfg["weights"]["prefer_within"] = 50
     assert rank([busy, calm], cfg["weights"])[0] is calm        # RM 30 dearer, but quieter
     assert rank([busy, far], cfg["weights"])[0] is busy         # RM 90 dearer: price wins
+
+
+def test_prices_are_in_singapore_dollars(cfg, tmp_path):
+    import json
+    from flightscan import currency
+    from flightscan.watch import load_history
+    assert currency.CODE == "SGD" and currency.fmt(1234.4) == "S$1,234"
+    old = tmp_path / "h.json"        # ringgit history from before the switch
+    old.write_text(json.dumps({"routes": {"KUL-TPE-2027-01": {"samples": [["x", 900]]}},
+                               "best_dates": {"a": []}, "feeds_seen": {"l": "t"},
+                               "checked": {"KUL-TPE-2027-01": 3}}))
+    h = load_history(old)
+    assert h["routes"] == {} and h["best_dates"] == {} and h["currency"] == "SGD"
+    assert h["feeds_seen"] == {"l": "t"} and h["checked"] == {"KUL-TPE-2027-01": 3}
+    h["routes"]["x"] = {"samples": []}
+    old.write_text(json.dumps(h))
+    assert load_history(old)["routes"] == {"x": {"samples": []}}       # kept once in SGD
+
+
+def test_australia_is_searched_in_its_good_months(cfg):
+    from flightscan.climate import comfortable_months
+    codes = {d["code"] for d in cfg["destinations"] if d["country"] == "Australia"}
+    assert codes == {"SYD", "MEL", "BNE", "PER", "OOL", "ADL"}
+    dest = {d["code"]: d for d in cfg["destinations"]}
+    perth = comfortable_months(dest["PER"]["climate"], cfg["search"].get("min_weather_score", 70))
+    assert 9 in perth and 1 not in perth                  # spring yes, summer heat no
+    assert all(c in cfg["baseline_guess"]["per_person"] for c in codes)
+
+
+def test_steal_price_alerts_from_the_first_scan_one_message_per_city(cfg, tmp_path):
+    from datetime import date
+    from flightscan.providers import Fare
+    from flightscan.scoring import build_trip
+    from flightscan.watch import find_deals, format_alert, judge, load_history, update_history
+    dest = next(d for d in cfg["destinations"] if d["code"] == "TPE")
+    mk = lambda d, r, p: build_trip(Fare("SIN", "TPE", d, r, p, "TR", 0, 0), dest, cfg)
+    trips = [mk(date(2027, 1, 13), date(2027, 1, 21), 160),     # steal (Taiwan cap S$170)
+             mk(date(2027, 2, 24), date(2027, 3, 4), 165),      # another month, same city
+             mk(date(2027, 11, 3), date(2027, 11, 11), 330)]    # ordinary
+    for t in trips:
+        t.comfort = 90
+    hist = load_history(tmp_path / "h.json")
+    judge(trips, hist, cfg)
+    deals = find_deals(trips, hist, cfg)
+    assert len(deals) == 1 and deals[0].steal and len(deals[0].also) == 1
+    text = format_alert(deals[0], cfg["party"], "https://g.test", cfg["alerts"])
+    assert "Steal price" in text and "➕ Also SIN" in text and "skyscanner.com.sg" in text
+    update_history(trips, hist, deals)
+    assert find_deals(trips, hist, cfg) == []                  # both months remembered
+
+
+def test_shards_split_one_plan_and_merge_back(cfg, tmp_path, monkeypatch):
+    """Parallel jobs (own IPs) each take every N-th search of the same plan;
+    together they cover N times one job's budget, with no search done twice."""
+    import json
+    import flightscan.__main__ as m
+    from flightscan.providers import GoogleFlightsProvider
+
+    def run(shard, budget):
+        calls = []
+
+        class G(GoogleFlightsProvider):
+            def __init__(self, cfg, **kw):
+                cfg["google"]["max_requests_per_run"] = budget
+                def fetch(p):
+                    calls.append((p["origin"], p["airport"], p["depart"], p["ret"]))
+                    raise type("FlightsNotFound", (Exception,), {})("none")
+                super().__init__(cfg, fetch=fetch, sleep=lambda s: None, slot=7, **kw)
+        monkeypatch.setattr(m, "GoogleFlightsProvider", G)
+        monkeypatch.setattr(m, "_google_available", lambda: True)
+        monkeypatch.delenv("TRAVELPAYOUTS_TOKEN", raising=False)
+        out = tmp_path / f"f{shard.replace('/', '_')}.json"
+        monkeypatch.setattr(m, "load_config", lambda p: dict(cfg, google=dict(cfg["google"],
+                                                                         max_requests_per_run=budget)))
+        m.main(["scan", "--source", "google", "--shard", shard, "--save", str(out), "--no-report",
+                "--history", str(tmp_path / "h.json")])
+        return calls, out
+
+    a, fa = run("0/2", 10)
+    b, fb = run("1/2", 10)
+    whole, _ = run("0/1", 20)
+    assert len(a) == len(b) == 10 and not set(a) & set(b)
+    assert set(a) | set(b) == set(whole)
+    merged = m.merge_scans([m.load_scan(fa), m.load_scan(fb)])
+    assert merged["health"]["requests"] == 20 and merged["health"]["empty"] == 20
+    assert merged["health"]["broken"] and merged["checked"] == {}   # all empty looks like a block
+
+
+def test_coverage_counts_recent_checks_and_prices(cfg):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from flightscan.__main__ import coverage
+    dest = {d["code"]: d for d in cfg["destinations"]}
+    jobs = [("KUL", dest["TPE"], "2027-01"), ("SIN", dest["PER"], "2027-09"), ("KUL", dest["SEL"], "2027-04")]
+    now = datetime.now(timezone.utc)
+    hist = {"checked": {"KUL-TPE-2027-01": {"at": now.isoformat(timespec="minutes")},
+                        "KUL-SEL-2027-04": {"at": (now - timedelta(days=3)).isoformat(timespec="minutes")}}}
+    trips = [SimpleNamespace(route_key="SIN-PER-2027-09")]
+    text = coverage(hist, jobs, trips)
+    assert text.startswith("Coverage: 2 of 3 city-months") and "KUL-SEL-2027-04" in text

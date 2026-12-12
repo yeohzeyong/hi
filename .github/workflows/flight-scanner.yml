@@ -1,6 +1,6 @@
 name: Flight scanner
 
-# Every 2 hours: scan KUL/SIN -> Japan, Korea & Taiwan (direct, comfortable months),
+# Every 2 hours: scan KUL/SIN -> Japan, Korea, Taiwan & Australia (direct, comfortable months),
 # update the price baseline and send a Telegram message only when a trip is
 # cheap AND worth it, or an airline promotion shows up. Sunday mornings also
 # send a weekly digest.
@@ -60,6 +60,13 @@ jobs:
     if: ${{ !inputs.probe }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # 4 jobs, each on its own runner IP: Google bot-checks after ~30 searches
+    # from one IP, so each job does at most google.requests_per_job (30) and
+    # takes every 4th search of the same plan. Job 0 also reads the fare cache.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     permissions:
       contents: read
     defaults:
@@ -77,15 +84,17 @@ jobs:
         env:
           TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}   # read-only data token
         # stops by itself after google.time_budget_minutes (config.yaml)
-        run: python -m flightscan scan --save output/fares.json --no-report
+        run: python -m flightscan scan --shard ${{ matrix.shard }}/4 --save output/fares-${{ matrix.shard }}.json --no-report
       - uses: actions/upload-artifact@v4
         with:
-          name: fares
-          path: flight-scanner/output/fares.json
+          name: fares-${{ matrix.shard }}
+          path: flight-scanner/output/fares-${{ matrix.shard }}.json
           retention-days: 3
 
   alert:
     needs: scan
+    # still judge and alert when one scan job failed (the others' fares count)
+    if: ${{ !cancelled() && !inputs.probe }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -105,7 +114,8 @@ jobs:
       - run: pip install -q --disable-pip-version-check -r requirements.txt   # no scraper in this job
       - uses: actions/download-artifact@v4
         with:
-          name: fares
+          pattern: fares-*
+          merge-multiple: true
           path: flight-scanner/output
       - name: Judge prices and alert
         env:
@@ -120,7 +130,7 @@ jobs:
           if [ "${{ inputs.digest }}" = "true" ] || { [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%u)" = 7 ] && [ "$(date -u +%-H)" -lt 2 ]; }; then
             extra="--digest"
           fi
-          python -m flightscan watch --from output/fares.json $extra
+          python -m flightscan watch --from output/fares-*.json $extra
       - name: Save price history (the baseline)
         run: |
           git config user.name "flight-scanner-bot"

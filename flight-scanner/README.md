@@ -1,12 +1,14 @@
-# Flight scanner: Japan, Korea & Taiwan from KL or Singapore
+# Flight scanner: Japan, Korea, Taiwan & Australia from KL or Singapore
 
 A personal flight-deal watcher. It looks for the **cheapest return ticket
 per person, direct**, from Kuala Lumpur (KUL) or Singapore (SIN), on dates
 that fit your leave, in months with good weather, and messages you on
-Telegram when one is cheap.
+Telegram when one is cheap. All prices are in **Singapore dollars (S$)**
+(`currency` in `config.yaml`).
 
 Destinations: Tokyo (NRT/HND), Osaka (KIX), Sapporo (CTS), Fukuoka, Seoul (ICN),
-Busan, Jeju, **Taipei (TPE) and Kaohsiung (KHH)**.
+Busan, Jeju, Taipei (TPE), Kaohsiung (KHH), and in **Australia**: Sydney,
+Melbourne, Brisbane, Perth, Gold Coast and Adelaide.
 
 ## The rules, in one place
 
@@ -15,7 +17,7 @@ Busan, Jeju, **Taipei (TPE) and Kaohsiung (KHH)**.
 | Price = one adult, return, direct, ticket only (no bags, no hotel) | `party`, `search.max_transfers: 0` |
 | Good weather only: months that are too cold, too hot or rainy are never searched | `search.min_weather_score` |
 | Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays (Singapore) need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
-| Cheapest first. Trips within RM 50 of each other: both weekends first, then a public holiday inside, then dates clear of Malaysian school and public holidays, then better weather | `weights.mode: price`, `weights.prefer_within` |
+| Cheapest first. Trips within S$15 of each other: both weekends first, then a public holiday inside, then dates clear of Malaysian school and public holidays, then better weather | `weights.mode: price`, `weights.prefer_within` |
 | Malaysian school holidays (Group B: KL, Selangor) 🏫 and Malaysian public holidays 🇲🇾 are marked: flights from KL are busier and dearer then. They don't change the leave count (that uses Singapore's public holidays) | `peaks` (`kind: school`), `malaysia_public_holidays` |
 | Patient: alert only on promotion-level prices and mistake fares, never on merely cheap ones | `alerts.only_best` |
 | Deal sites (Secret Flying, Fly4free) are read every run for mistake fares from KUL/SIN | `deal_feeds` |
@@ -34,8 +36,8 @@ Example message:
 Sat 20 Mar – Tue 30 Mar 2027 (10 nights)
 🗓️ 11 days, 6 days of leave, both weekends, 🎉 Good Friday
 AirAsia X (budget), direct
-💰 RM 630 per person, return, direct
-📊 Normal RM 1,090 · cheap under RM 960 · promo under RM 820
+💰 S$190 per person, return, direct
+📊 Normal S$330 · cheap under S$290 · promo under S$250
 [ ✈️ Check & track on Google Flights ]
 ```
 
@@ -59,11 +61,19 @@ as deals.
 | Busan / Jeju | cold | cold | chilly | ✅ | ✅ | humid | hot | hot | warm | ✅ | ✅ | cold |
 | Taipei | ✅ drizzly | ✅ | ✅ | warm | plum rain | plum rain, hot | hot, typhoons | hot, typhoons | hot | warm | ✅ | ✅ |
 | Kaohsiung | ✅ dry, sunny | ✅ | warm | hot | hot | rainy | hot | typhoons | hot | hot | hot | ✅ |
+| Sydney | hot | hot, humid | warm | ✅ | ✅ | ✅ | ✅ cool | ✅ | ✅ | ✅ | ✅ jacarandas | warm |
+| Melbourne | hot spells | hot spells | ✅ | ✅ | ✅ | chilly | chilly | chilly | ✅ | ✅ | ✅ | ✅ |
+| Brisbane / Gold Coast | hot, storms | hot, wet | hot, wet | warm | ✅ | ✅ | ✅ | ✅ | ✅ (Gold Coast) | warm | hot | hot |
+| Perth | hot | hot | hot | warm | ✅ | ✅ wet | ✅ wet | ✅ | ✅ wildflowers | ✅ | warm | hot |
+| Adelaide | hot | hot | warm | ✅ | ✅ | ✅ | cool | ✅ | ✅ | ✅ | warm | hot |
 
 * **Mid-April to May** and **October to mid-November** are good for every city.
   Late October to mid-November is the best overall: cool, autumn leaves, no
   typhoons.
 * **June to September:** only Sapporo is comfortable.
+* **Australia is the other way round** (southern hemisphere): autumn (Mar–May)
+  and spring (Sep–Nov) everywhere, Brisbane and the Gold Coast in winter
+  (Jun–Aug). Its summer (Dec–Feb) is too hot, and also its school holidays.
 * **Taiwan fills the gap: November to March**, when Japan and Korea are cold.
   The December school break and Chinese New Year fit here. Taiwan is also
   much cheaper on the ground (hotels, food, transport) than Tokyo or Seoul.
@@ -135,14 +145,20 @@ merely cheap (BUY, BUY SOON). It messages only on:
 2. **Mistake fares**, two ways:
    * 40%+ under the route-month's normal price; or, **from the very first
      scan**, 40%+ under the median of the other dates in that month seen in
-     the same scan (the fare cache returns a whole month, so a lone RM 400
-     fare among RM 1,000 ones stands out at once);
+     the same scan (the fare cache returns a whole month, so a lone S$120
+     fare among S$300 ones stands out at once);
    * **deal-site posts**: Secret Flying and Fly4free post mistake fares and
      flash sales within minutes. Posts from Kuala Lumpur or Singapore to your
      cities or countries, from the last 3 days, return tickets only, are
      forwarded once each.
      These are not checked for weather or leave, so check the dates.
-3. **Promotions**: one airline far below normal on several routes at once.
+3. **Steal prices**, from the very first scan: a fixed price per country
+   (`alerts.steal_price_per_person`: Japan S$280, Korea S$250, Taiwan S$170,
+   Australia S$320, per person, return, direct).
+4. **Promotions**: one airline far below normal on several routes at once.
+
+One message per city: other good dates for the same city are listed in it
+(➕), with a Google Flights and a Skyscanner Singapore link to check.
 
 Mistake fares usually last hours, which is why the scan runs every 2 hours.
 When one comes: book on the airline's own site if the price is the same there,
@@ -158,13 +174,14 @@ estimate of what the stay costs: hotel per night and spending per person per
 day, from `ground_costs` in `config.yaml`. Children count as 60%, one room
 takes 4 people, and hotels follow the same seasons as flights.
 
-| City | Hotel/night | Spending/person/day (MYR) |
+| City | Hotel/night | Spending/person/day (S$) |
 |---|---|---|
-| Tokyo | 650 | 220 |
-| Osaka | 520 | 200 |
-| Seoul | 450 | 170 |
-| Taipei | 380 | 130 |
-| Kaohsiung | 280 | 110 |
+| Tokyo | 195 | 65 |
+| Osaka | 160 | 60 |
+| Seoul | 135 | 50 |
+| Taipei | 115 | 40 |
+| Sydney | 260 | 90 |
+| Perth | 210 | 80 |
 
 The value score ranks trips by **whole-trip cost per holiday day**, plus
 weather and how easy the flights are. Red-eye departures (00:00–05:59) lose
@@ -206,7 +223,7 @@ verdict for a program. Free plan: 100 searches a month.
 
 Add a `SERPAPI_KEY` secret and the alert job looks up the best-value
 route-months, at most 3 a day, and reuses each answer for 7 days. Then:
-* the verdict shows "Google: low price (typical RM x–y)";
+* the verdict shows "Google: low price (typical S$x–y)";
 * **Google says low** → BUY, even before your own baseline has history;
 * **Google says high** → a plain BUY becomes WAIT (a promotion-level drop
   still alerts).
@@ -260,7 +277,7 @@ an option for a personal scanner.
 
 A Google Flights search prices **one** date pair and takes seconds, and too
 many in a row get the runner blocked. There are about 180 date pairs per city
-and month, and 72 comfortable city-months. Checking everything every run
+and month, and 152 comfortable city-months. Checking everything every run
 is impossible, so each run spends a fixed budget wisely
 (`google.max_requests_per_run`, default 60, with an 18-minute time limit):
 
@@ -273,6 +290,19 @@ is impossible, so each run spends a fixed budget wisely
    Every city-month gets checked within a day.
 3. **Skip dead routes.** A route that keeps coming back with no direct flights
    is tried only once a week.
+
+**More searches per run: split jobs.** Google starts bot-checking after about
+30 requests in a row from one IP (measured by affromero/flight-finder), and on
+GitHub about a third to a half of our searches got a "Verifying..." page.
+`scan --shard I/N` runs part I of N: every job makes the same plan and takes
+every N-th search, at most `google.requests_per_job` (30) each, and job 0 also
+reads the fare cache. Run them as parallel jobs, each on its own runner and
+IP, and merge them with `watch --from fares-*.json`. Four jobs give 120
+searches per run, about 1,400 a day. A bot-check page is also tried once more
+with a fresh session before it counts as a failure (as punitarani/fli does).
+
+**Coverage.** Every run logs, and the weekly digest shows, how many of the
+city-months were checked in the last 24 hours and which were not.
 
 When Google stops answering, the run pauses once (30 s) and then gives up
 until the next run, instead of waiting minutes. It always finishes well
@@ -356,7 +386,7 @@ What arrives on Telegram:
 | `search.nights_min / nights_max` | trip length when `trip` is removed (8-13 nights) |
 | `alerts.cheap_min_under`, `promo_min_under`, `promo_pct_min_under` | how cheap counts as cheap or as a promotion |
 | `alerts.min_comfort_buy` | how good the weather must be before a BUY |
-| `alerts.budget_family_total` | never alert above this (RM per person; except mistake fares) |
+| `alerts.budget_family_total` | never alert above this (S$ per person; except mistake fares) |
 | `alerts.only_best` | true: only promotion-level prices and mistake fares (default) |
 | `alerts.error_fare`, `snapshot_min_fares` | how far under normal counts as a mistake fare (40%) |
 | `deal_feeds` | the deal sites read every run, and how recent a post must be |
@@ -376,7 +406,10 @@ I read these GitHub projects before building this:
 | [sportiz91/flight-digests](https://github.com/sportiz91/flight-digests) | GitHub Actions + Telegram with price history committed to the repo. **Split jobs:** the scraper runs in a job that holds no secrets, and the job with the Telegram token never installs it. Versions pinned. |
 | [nikosklms/FareBot](https://github.com/nikosklms/FareBot) | Polite request pacing with backoff (1 → 15 min) when rate-limited; a health check that reports once when the scraper breaks and once when it is fixed; checks no more often than every 6 hours |
 | [brunoteixeiralc/bsb_track_price](https://github.com/brunoteixeiralc/bsb_track_price) | Anti-spam (re-alert only on a further drop); a statistical **mistake-fare detector** that overrides the budget cap; buy / wait verdicts; a weekly report |
-| [affromero/flight-finder](https://github.com/affromero/flight-finder) | A chain of price sources (cheap cache first, then live re-pricing); price evolution charts |
+| [affromero/flight-finder](https://github.com/affromero/flight-finder) | A chain of price sources (cheap cache first, then live re-pricing); its measurement that Google rate-limits at about 30 requests per IP, which led to the split jobs |
+| [punitarani/fli](https://github.com/punitarani/fli) (3.5k★) | Retry a "Verifying..." bot check once with a fresh session. Also why there is no shortcut: since Aug 2026 Google's price-calendar API needs a browser-made token, so every date costs one page |
+| [salamon30/flight-deal-alert](https://github.com/salamon30/flight-deal-alert) | Fixed **steal prices** per region that alert before any history exists; one message per city with its other cheap dates; deal-site feeds |
+| [mayscraft/flight-deal-radar](https://github.com/mayscraft/flight-deal-radar), [ckm1268-cell/FlightsPricingTracker](https://github.com/ckm1268-cell/FlightsPricingTracker) | SIN and KUL trackers on the fare cache; a second booking site (Skyscanner) linked in every alert |
 
 What none of them had, and this one adds:
 * a **weather comfort filter**;
@@ -385,7 +418,15 @@ What none of them had, and this one adds:
 * **whole-trip cost per day** (hotel and spending), not just the fare;
 * **school-holiday windows**, so families are not shown dates they cannot use;
 * Google's own **low/typical/high** verdict, as a second opinion on the baseline;
-* a "**cheap AND valuable**" rule before anything says BUY.
+* a "**cheap AND valuable**" rule before anything says BUY;
+* dates that fit **your leave** (weekdays, Singapore public holidays), with
+  Malaysian school and public holidays marked.
+
+Ideas seen but not used (yet): a dashboard on GitHub Pages; price charts in
+alerts; keeping the price history in the Actions cache instead of commits;
+Ryanair/Wizz-style airline APIs (none for AirAsia, Scoot or Jetstar);
+residential proxies or browsers to get past Google's bot checks (cost money);
+hidden-city fares (against airline rules).
 
 ## Limits: read before booking
 

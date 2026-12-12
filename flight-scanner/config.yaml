@@ -1,4 +1,5 @@
-# Flight scanner settings. Every price is in MYR.
+# Flight scanner settings. Every price is in Singapore dollars (S$).
+currency: SGD       # both price sources are asked for this currency
 #
 # Prices are per person: one adult, return, direct, ticket only (no bags,
 # no hotel). For a family total instead, set adults/children below and turn on
@@ -21,7 +22,7 @@ origins:
   SIN:
     name: Singapore
     market: sg
-    # Getting from KL to Changi and back (coach about RM60-90 each way, plus
+    # Getting from KL to Changi and back (coach about S$20-30 each way, plus
     # one hotel night if the flight leaves early). 0 = compare ticket prices only.
     extra_cost_per_person: 0
 
@@ -37,6 +38,14 @@ destinations:
   - {code: CJU, name: Jeju,    country: Korea, climate: jeju,    airports: [CJU]}
   - {code: TPE, name: Taipei,  country: Taiwan, climate: taipei, airports: [TPE]}
   - {code: KHH, name: Kaohsiung, country: Taiwan, climate: kaohsiung, airports: [KHH]}
+  # Australia: comfortable in autumn (Mar-May) and spring (Sep-Nov); the
+  # Queensland coast in winter (Jun-Aug). Summer is too hot for most cities.
+  - {code: SYD, name: Sydney,     country: Australia, climate: sydney,    airports: [SYD]}
+  - {code: MEL, name: Melbourne,  country: Australia, climate: melbourne, airports: [MEL]}
+  - {code: BNE, name: Brisbane,   country: Australia, climate: brisbane,  airports: [BNE]}
+  - {code: PER, name: Perth,      country: Australia, climate: perth,     airports: [PER]}
+  - {code: OOL, name: Gold Coast, country: Australia, climate: goldcoast, airports: [OOL]}
+  - {code: ADL, name: Adelaide,   country: Australia, climate: adelaide,  airports: [ADL]}
 
 # ------------------------------------------------------------ when you can go
 # Families with school-age children usually can only travel in school
@@ -81,12 +90,16 @@ google:
   # inside the workflow's 30-minute timeout. Each run re-checks the best dates
   # found so far (recheck_share of the budget) and spends the rest on new
   # dates in the city-months checked least recently (see README).
-  max_requests_per_run: 60
+  max_requests_per_run: 60      # one job (no --shard)
+  # Split runs (scan --shard I/N, one job per runner and IP): Google starts
+  # bot-checking at about 30 requests in a row from one IP, so each job makes
+  # at most this many; 4 jobs x 30 = 120 searches per run.
+  requests_per_job: 30
   time_budget_minutes: 18
   request_timeout_seconds: 25
   recheck_share: 0.4
   dead_route_after_empty: 3     # no direct flights 3 times in a row: try weekly
-  verify_top: 15                # with a token: how many cache finds to re-price live
+  verify_top: 10                # with a token: how many cache finds to re-price live (first job)
 
 # Google's own verdict on a price ("low / typical / high" and the typical range
 # for your dates), through SerpApi. Optional: set the SERPAPI_KEY secret
@@ -105,29 +118,26 @@ search:
   # scores at least this much and it is neither too cold, too hot nor rainy.
   min_weather_score: 70
 
-# How the final value score is built (should add up to 1.0)
-# Ranking. mode: price = cheapest first; trips within prefer_within RM of
-# each other are ordered by: both weekends, public holiday inside, weather.
+# Ranking. mode: price = cheapest first; trips within prefer_within S$ of
+# each other are ordered by: both weekends, public holiday inside, clear of
+# Malaysian school/public holidays, weather.
 # (mode: value would mix price, comfort and convenience by the weights below.)
 weights:
   mode: price
-  prefer_within: 50
+  prefer_within: 15        # S$
   min_comfort: 80          # weather (after crowds) below this sinks to the bottom
   price: 0.45
   comfort: 0.40
   convenience: 0.15
 
-# Budget airlines sell fares without bags, meals or seats, so the scanner adds
-# these per person (adult and child), return trip, before comparing them with
-# full-service fares. Edit these to match what you would really buy.
 # Budget-airline extras added to the price (bags, meals, seats). Off: prices
 # are the ticket alone, as airlines and Google show them. To include them:
-#   budget_extras_per_person: {meals: 80, seats: 100}
+#   budget_extras_per_person: {meals: 25, seats: 30}   # S$
 #   budget_checked_bags: 1            # bags for the whole party
-#   budget_checked_bag_price: 300     # one 20 kg bag, return
+#   budget_checked_bag_price: 90      # S$, one 20 kg bag, return
 budget_extras_per_person: {}
 budget_checked_bags: 0
-budget_checked_bag_price: 300
+budget_checked_bag_price: 90
 
 # IATA codes and names treated as budget airlines
 budget_airlines: [AK, D7, FD, Z2, TR, 7C, TW, LJ, BX, RS, MM, GK, ZG, IJ, 5J, VJ, ZE, YP, IT]
@@ -135,20 +145,26 @@ budget_airline_names: [AirAsia, Scoot, Jeju Air, "T'way", Jin Air, Air Busan, Ai
 
 # --------------------------------------------------- the rest of the holiday
 # "Worth the money" means the whole trip, not just the flight: a cheap flight
-# to Tokyo still comes with Tokyo hotels. Rough mid-range estimates, MYR:
+# to Tokyo still comes with Tokyo hotels. Rough mid-range estimates, S$:
 #   hotel_per_night   one family room (up to 4 people), ordinary season
 #   daily_per_person  food, local transport and sights for an adult
 # Children count as 60%. Hotels follow season_price_factor. Edit to taste.
 ground_costs:
-  TYO: {hotel_per_night: 650, daily_per_person: 220}
-  OSA: {hotel_per_night: 520, daily_per_person: 200}
-  SPK: {hotel_per_night: 480, daily_per_person: 200}
-  FUK: {hotel_per_night: 420, daily_per_person: 180}
-  SEL: {hotel_per_night: 450, daily_per_person: 170}
-  PUS: {hotel_per_night: 380, daily_per_person: 150}
-  CJU: {hotel_per_night: 400, daily_per_person: 180}   # includes a rental car share
-  TPE: {hotel_per_night: 380, daily_per_person: 130}
-  KHH: {hotel_per_night: 280, daily_per_person: 110}
+  TYO: {hotel_per_night: 195, daily_per_person: 65}
+  OSA: {hotel_per_night: 160, daily_per_person: 60}
+  SPK: {hotel_per_night: 145, daily_per_person: 60}
+  FUK: {hotel_per_night: 125, daily_per_person: 55}
+  SEL: {hotel_per_night: 135, daily_per_person: 50}
+  PUS: {hotel_per_night: 115, daily_per_person: 45}
+  CJU: {hotel_per_night: 120, daily_per_person: 55}   # includes a rental car share
+  TPE: {hotel_per_night: 115, daily_per_person: 40}
+  KHH: {hotel_per_night: 85, daily_per_person: 35}
+  SYD: {hotel_per_night: 260, daily_per_person: 90}
+  MEL: {hotel_per_night: 230, daily_per_person: 85}
+  BNE: {hotel_per_night: 200, daily_per_person: 80}
+  PER: {hotel_per_night: 210, daily_per_person: 80}
+  OOL: {hotel_per_night: 200, daily_per_person: 80}
+  ADL: {hotel_per_night: 190, daily_per_person: 75}
 ground_cost_people_per_room: 4
 ground_cost_child_share: 0.6
 
@@ -207,10 +223,17 @@ peaks:
   - {name: "Japan Obon",                        start: 2027-08-13, end: 2027-08-16, penalty: 15, where: Japan}
   - {name: "Malaysian school break (Aug–Sep)",  start: 2027-08-28, end: 2027-09-05, penalty: 3,  where: all, kind: school}
   - {name: "Korea Chuseok",                     start: 2027-09-14, end: 2027-09-16, penalty: 15, where: Korea}
-  - {name: "China Golden Week (crowds and fares up in Japan, Korea, Taiwan)", start: 2027-10-01, end: 2027-10-07, penalty: 10, where: all}
+  - {name: "China Golden Week (crowds and fares up across the region)", start: 2027-10-01, end: 2027-10-07, penalty: 10, where: all}
   - {name: "Taiwan National Day long weekend",  start: 2027-10-08, end: 2027-10-11, penalty: 8,  where: Taiwan}
   - {name: "Kyoto/Tokyo autumn-leaf weekends",  start: 2027-11-20, end: 2027-11-28, penalty: 5,  where: Japan}
   - {name: "Malaysian year-end school holidays", start: 2027-12-04, end: 2027-12-31, penalty: 5,  where: all, kind: school}
+  # Australia (dates approximate and vary by state: check before booking)
+  - {name: "Australian summer school holidays", start: 2026-12-18, end: 2027-01-27, penalty: 8, where: Australia}
+  - {name: "Easter (Australia)",                start: 2027-03-26, end: 2027-03-29, penalty: 8, where: Australia}
+  - {name: "Australian April school holidays",  start: 2027-04-03, end: 2027-04-18, penalty: 4, where: Australia}
+  - {name: "Australian July school holidays",   start: 2027-07-03, end: 2027-07-18, penalty: 4, where: Australia}
+  - {name: "Australian spring school holidays", start: 2027-09-18, end: 2027-10-04, penalty: 4, where: Australia}
+  - {name: "Australian summer school holidays", start: 2027-12-17, end: 2027-12-31, penalty: 8, where: Australia}
   - {name: "Japan New Year",                    start: 2027-12-28, end: 2028-01-04, penalty: 15, where: Japan}
 
 # When `watch` tells you to buy (see README: runs every 6 hours on GitHub).
@@ -228,9 +251,12 @@ alerts:
   promo_min_under: 0.25       # ...or 25%+ under normal
   buy_soon_days: 60           # inside this, a fair price is worth taking
   only_best: true             # patient: alert only promotion-level prices and mistake fares
-  budget_family_total: 3000   # never alert above this (RM per person in per-person mode)...
+  budget_family_total: 900    # never alert above this (S$ per person in per-person mode)...
   error_fare: 0.40            # ...unless it is 40%+ under normal: possible mistake fare
   snapshot_min_fares: 8       # from the first scan: 40%+ under the other dates of that month
+  # Steal prices: S$ per person, return, direct. A fare at or under these is
+  # sent from the very first scan, with no history needed (also in patient mode).
+  steal_price_per_person: {Japan: 280, Korea: 250, Taiwan: 170, Australia: 320}
   # Promotions: one airline 20%+ under normal on 3+ routes/months in one scan
   promo_min_routes: 3
   promo_min_discount: 0.20
@@ -240,12 +266,13 @@ alerts:
   max_alerts_per_run: 5
 
 # Starting baseline, used only until real prices have been collected.
-# Rough typical price PER PERSON, return, all-in (fare + 20 kg bag), MYR, for a
+# Rough typical price PER PERSON, return, ticket only, S$, for a
 # direct flight in an ordinary month. Replaced automatically by your own price
 # history after a few days, or right away with `baseline --bootstrap`.
 baseline_guess:
   # typical return ticket per person, direct, until real prices are collected
-  per_person: {TYO: 1750, OSA: 1650, SPK: 2050, FUK: 1850, SEL: 1550, PUS: 1750, CJU: 1650, TPE: 1150, KHH: 1150}
+  per_person: {TYO: 530, OSA: 500, SPK: 620, FUK: 560, SEL: 470, PUS: 530, CJU: 500, TPE: 350, KHH: 350,
+               SYD: 650, MEL: 650, BNE: 650, PER: 450, OOL: 600, ADL: 750}
 
 # How much dearer each month usually is (school holidays, blossoms, autumn).
 # Also scales the hotel estimates.
