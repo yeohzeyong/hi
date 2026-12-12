@@ -208,7 +208,10 @@ class Health:
     def broken(self) -> bool:
         # Blocked machines also get "no flights" pages for routes that are
         # flown every day, so mostly-empty answers count as broken too.
-        return self.blocked or (self.requests >= 10 and self.ok < 0.1 * self.requests) \
+        # A bot-check page now and then is normal on GitHub: broken only if
+        # it blocked most of the run.
+        return (self.blocked and self.ok < 0.25 * self.requests) \
+            or (self.requests >= 10 and self.ok < 0.1 * self.requests) \
             or (self.requests >= 5 and self.ok == 0 and self.failed > self.empty)
 
     def to_dict(self) -> dict:

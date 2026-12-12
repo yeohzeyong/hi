@@ -672,3 +672,35 @@ def test_mistake_alert_says_how_to_book_safely(cfg):
     d = _watch(cfg, _month_of_fares(cfg, low=450))[0]
     text = format_alert(d, cfg["party"], "https://example.test", cfg["alerts"])
     assert "act within hours" in text and "credit card" in text
+
+
+def test_one_bot_check_in_a_mostly_answered_run_is_not_broken():
+    from flightscan.providers import Health
+    h = Health()
+    h.requests, h.ok, h.empty, h.failed, h.blocked = 22, 11, 6, 5, True
+    assert not h.broken
+    h.ok, h.empty = 2, 15
+    assert h.broken
+
+
+def test_google_trouble_is_quiet_when_the_fare_cache_works():
+    from flightscan.watch import health_messages
+    hist = {"health": {}}
+    bad = {"requests": 22, "ok": 0, "empty": 0, "failed": 22, "last_error": "x", "broken": True}
+    assert health_messages(hist, bad, quiet=True) == []
+    assert hist["health"]["google"]["broken"]          # still recorded
+
+
+def test_to_trips_counts_why_fares_were_dropped():
+    from datetime import date
+    from flightscan.__main__ import load_config, to_trips
+    from flightscan.providers import Fare
+    from tests.conftest import CFG
+    cfg = load_config(CFG)
+    mk = lambda d, r, t=0: Fare("KUL", "TPE", d, r, 600, "D7", t, t)
+    stats = {}
+    trips = to_trips([mk(date(2027, 3, 20), date(2027, 3, 30)),       # fits
+                      mk(date(2027, 3, 20), date(2027, 3, 24)),       # too short
+                      mk(date(2027, 3, 20), date(2027, 3, 30), 1)],   # one stop
+                     cfg, stats)
+    assert len(trips) == 1 and stats["leave"] == 1 and stats["stops"] == 1

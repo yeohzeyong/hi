@@ -129,6 +129,8 @@ def fetch_fares(args, cfg) -> dict | None:
         except ProviderError as e:
             print(e, file=sys.stderr)
             return None
+        routes = {(f.origin, f.destination, f"{f.depart:%Y-%m}") for f in fares}
+        print(f"  Fare cache: {len(fares)} fares for {len(routes)} of {len(jobs)} route-months")
         name = "travelpayouts"
         if source == "auto" and _google_available():
             fares, health = _verify_with_google(fares, cfg)
@@ -181,9 +183,7 @@ def _google_summary(g) -> None:
 
 def _verify_with_google(fares: list[Fare], cfg: dict):
     """Stage 2: re-price the best cache finds live, for the exact family."""
-    dests = {d["code"]: d for d in cfg["destinations"]}
-    trips = rank([build_trip(f, dests[f.destination], cfg) for f in fares
-                  if f.destination in dests], cfg["weights"])
+    trips = to_trips(fares, cfg)     # only dates that fit your leave, direct, in season
     g = GoogleFlightsProvider(cfg, windows=travel_windows(cfg))
     seen, verified, done = set(), [], set()
     for t in trips:
@@ -204,7 +204,11 @@ def _verify_with_google(fares: list[Fare], cfg: dict):
     return verified + rest, g.health.to_dict()
 
 
-def to_trips(fares: list[Fare], cfg: dict):
+def to_trips(fares: list[Fare], cfg: dict, stats: dict | None = None):
+    """Fares that fit the rules, ranked. `stats` (if given) counts why the
+    others were dropped."""
+    stats = {} if stats is None else stats
+    stats.update(fares=len(fares), city=0, window=0, leave=0, stops=0)
     s = cfg["search"]
     dests = {d["code"]: d for d in cfg["destinations"]}
     windows = travel_windows(cfg)
@@ -212,15 +216,20 @@ def to_trips(fares: list[Fare], cfg: dict):
     trips = []
     for f in fares:
         if f.destination not in dests:
+            stats["city"] += 1
             continue
         if not in_windows(f.depart, f.ret, windows):
+            stats["window"] += 1
             continue
         if cfg.get("trip"):
             if not leave.fits(f.depart, f.ret, cfg, hol):
+                stats["leave"] += 1
                 continue
         elif not (s["nights_min"] <= f.nights <= s["nights_max"]):
+            stats["leave"] += 1
             continue
         if max(f.transfers_out, f.transfers_back) > s.get("max_transfers", 0):
+            stats["stops"] += 1
             continue
         trips.append(build_trip(f, dests[f.destination], cfg))
     return rank(trips, cfg["weights"])
@@ -281,11 +290,25 @@ def watch_once(args, cfg) -> int:
     scan = _get_scan(args, cfg)
     if scan is None:
         return 1
-    trips = to_trips(scan["fares"], cfg)
+    stats = {}
+    trips = to_trips(scan["fares"], cfg, stats)
+    print(f"  {stats['fares']} fares → {len(trips)} trips (dropped: {stats['leave']} don't fit "
+          f"your leave, {stats['stops']} not direct, {stats['window']} outside travel dates)")
+    sources = {}
+    for f in scan["fares"]:
+        sources[f.source] = sources.get(f.source, 0) + 1
+    print("  sources: " + ", ".join(f"{k} {v}" for k, v in sorted(sources.items())))
+    for t in trips[:8]:
+        f = t.fare
+        print(f"    RM {t.family_total:>6,.0f}  {f.origin}→{f.destination} {f.depart:%a %d %b}–"
+              f"{f.ret:%a %d %b %Y}  {f.airline:<3} {f.source:<13} {t.leave} leave, comfort {t.comfort}")
     hist_path = _history_path(args)
     hist = load_history(hist_path)
 
-    msgs = health_messages(hist, scan.get("health"))
+    # With the fare cache working, Google re-pricing only some dates is no
+    # reason to message you.
+    quiet = "travelpayouts" in scan["provider"] and bool(scan["fares"])
+    msgs = health_messages(hist, scan.get("health"), quiet=quiet)
     bases = judge(trips, hist, cfg)
     if insights.refresh(trips, hist, cfg):      # Google's view on the best ones
         bases = judge(trips, hist, cfg)
