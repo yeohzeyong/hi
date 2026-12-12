@@ -2,6 +2,42 @@
  "alerted": {},
  "alerted_routes": {},
  "best_dates": {
+  "KUL-KHH-2027-01": [
+   {
+    "airline": "AK",
+    "at": "2026-12-12T02:31+00:00",
+    "depart": "2027-01-01",
+    "ret": "2027-01-11",
+    "total": 6156
+   }
+  ],
+  "KUL-TYO-2027-04": [
+   {
+    "airline": "D7",
+    "at": "2026-12-12T02:31+00:00",
+    "depart": "2027-04-03",
+    "ret": "2027-04-13",
+    "total": 14912
+   }
+  ],
+  "KUL-TYO-2027-10": [
+   {
+    "airline": "D7",
+    "at": "2026-12-12T02:31+00:00",
+    "depart": "2027-10-05",
+    "ret": "2027-10-13",
+    "total": 11453
+   }
+  ],
+  "SIN-CJU-2027-10": [
+   {
+    "airline": "TR",
+    "at": "2026-12-12T02:31+00:00",
+    "depart": "2027-10-01",
+    "ret": "2027-10-12",
+    "total": 8869
+   }
+  ],
   "SIN-FUK-2027-04": [
    {
     "airline": "SQ",
@@ -10,32 +46,122 @@
     "ret": "2027-04-23",
     "total": 15213
    }
+  ],
+  "SIN-PUS-2027-04": [
+   {
+    "airline": "SQ",
+    "at": "2026-12-12T02:31+00:00",
+    "depart": "2027-04-03",
+    "ret": "2027-04-09",
+    "total": 13556
+   }
+  ],
+  "SIN-TPE-2027-01": [
+   {
+    "airline": "TR",
+    "at": "2026-12-12T02:31+00:00",
+    "depart": "2027-01-28",
+    "ret": "2027-02-06",
+    "total": 8407
+   }
+  ],
+  "SIN-TYO-2027-04": [
+   {
+    "airline": "TR",
+    "at": "2026-12-12T02:31+00:00",
+    "depart": "2027-04-16",
+    "ret": "2027-04-27",
+    "total": 14451
+   }
   ]
  },
  "bootstrap": {},
  "checked": {},
  "health": {
   "google": {
-   "at": "2026-12-12T02:24+00:00",
+   "at": "2026-12-12T02:31+00:00",
    "blocked": true,
    "broken": true,
-   "empty": 43,
-   "failed": 16,
-   "last_error": "AttributeError: 'NoneType' object has no attribute 'text'",
-   "ok": 1,
+   "empty": 29,
+   "failed": 24,
+   "last_error": "TypeError: 'NoneType' object is not subscriptable",
+   "ok": 7,
    "requests": 60,
-   "seconds": 22
+   "seconds": 13
   }
  },
  "insights": {},
  "promos": {},
  "routes": {
+  "KUL-KHH-2027-01": {
+   "all_time_low": 6156,
+   "samples": [
+    [
+     "2026-12-12T02:31+00:00",
+     6156
+    ]
+   ]
+  },
+  "KUL-TYO-2027-04": {
+   "all_time_low": 14912,
+   "samples": [
+    [
+     "2026-12-12T02:31+00:00",
+     14912
+    ]
+   ]
+  },
+  "KUL-TYO-2027-10": {
+   "all_time_low": 11453,
+   "samples": [
+    [
+     "2026-12-12T02:31+00:00",
+     11453
+    ]
+   ]
+  },
+  "SIN-CJU-2027-10": {
+   "all_time_low": 8869,
+   "samples": [
+    [
+     "2026-12-12T02:31+00:00",
+     8869
+    ]
+   ]
+  },
   "SIN-FUK-2027-04": {
    "all_time_low": 15213,
    "samples": [
     [
      "2026-12-12T02:24+00:00",
      15213
+    ]
+   ]
+  },
+  "SIN-PUS-2027-04": {
+   "all_time_low": 13556,
+   "samples": [
+    [
+     "2026-12-12T02:31+00:00",
+     13556
+    ]
+   ]
+  },
+  "SIN-TPE-2027-01": {
+   "all_time_low": 8407,
+   "samples": [
+    [
+     "2026-12-12T02:31+00:00",
+     8407
+    ]
+   ]
+  },
+  "SIN-TYO-2027-04": {
+   "all_time_low": 14451,
+   "samples": [
+    [
+     "2026-12-12T02:31+00:00",
+     14451
     ]
    ]
   }
