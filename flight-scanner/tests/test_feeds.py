@@ -125,6 +125,8 @@ def test_business_class_bugs_from_anywhere_in_asia_pacific():
         "Qantas won't honour first class mistake fares",                   # news, not a deal
         "How to find business class error fares?",
         "Review: Singapore Airlines A350 business class",
+        # seen live on OzBargain: an award seat (points + taxes), not a cash fare
+        "Qantas Points Planes: eg SYD One-Way to Tokyo Business Class fr 82100 Points + $378",
     ]
     for t in no:
         assert kind(t)[0] is None, t

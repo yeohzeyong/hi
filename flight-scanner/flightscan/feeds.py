@@ -219,7 +219,10 @@ def classify(post: Post, cfg: dict) -> str | None:
     text = f"{title} {post.summary[:300]}"
     post.mistake = bool(MISTAKE_WORDS.search(title) or MISTAKE_WORDS.search(post.summary[:300]))
     post.premium = bool(PREMIUM_WORDS.search(title))
-    post.price_sgd = price_sgd(title, post.currency or "USD")
+    # "82,100 Points + $378" is an award seat paid in points, not a S$378 fare.
+    award = re.search(r"\d[\d,]*\s*k?\s*(?:points|pts|miles|avios)\b|\b(?:points|miles|avios)\s*\+"
+                      r"|\baward\b|\bredemption\b|Spontaneous Escapes", title, re.I)
+    post.price_sgd = None if award else price_sgd(title, post.currency or "USD")
     if not post.premium and matches(post, cfg):
         return "deal"
     if opts.get("enabled", True) is False or NOT_A_DEAL.search(title):

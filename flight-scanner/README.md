@@ -249,7 +249,6 @@ the sites where they appear first:
 | One Mile at a Time, View from the Wing | premium-cabin mistake fares, worldwide |
 | Travel-Dealz | business class deals, many starting in Asia |
 | OzBargain (travel) | Qantas / Jetstar / Virgin bugs, posted by Australians within minutes |
-| r/traveldeals | community-found deals |
 
 Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
 

@@ -304,7 +304,6 @@ deal_feeds:
     - {name: View from the Wing, url: "https://viewfromthewing.com/feed/"}
     - {name: Travel-Dealz, url: "https://travel-dealz.com/feed/", currency: EUR}   # business class from Asia
     - {name: OzBargain travel, url: "https://www.ozbargain.com.au/cat/travel/feed", currency: AUD}  # Qantas bugs
-    - {name: r/traveldeals, url: "https://www.reddit.com/r/traveldeals/new/.rss"}
 
 # Bug (mistake) fares and cheap business class from the feeds above, beyond
 # your own KUL/SIN routes (see flightscan/feeds.py):
