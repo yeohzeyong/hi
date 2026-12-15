@@ -1,6 +1,10 @@
 {
  "(on-site is tower b), kuala lumpur": null,
  "(on-site is tower b), setapak, kuala lumpur": null,
+ "288 residensi, kuchai lama, kuala lumpur": [
+  3.076614,
+  101.6972744
+ ],
  "288 residensi, setapak, kuala lumpur": [
   3.1900285,
   101.7312388
@@ -56,10 +60,14 @@
  "bplelonglist.com, titiwangsa, kuala lumpur": null,
  "casa kiara (blk-b), kuala lumpur": null,
  "casa kiara (blk-b), mont kiara, kuala lumpur": null,
+ "casa kiara ii condominium, kuala lumpur": null,
+ "casa kiara ii condominium, mont kiara, kuala lumpur": null,
  "casa ria apartment, kuala lumpur": null,
  "casa ria apartment, taman maluri cheras, kuala lumpur": null,
  "changkat view condominium, dutamas, kuala lumpur": null,
  "changkat view condominium, kuala lumpur": null,
+ "changkat view kondominium, dutamas, kuala lumpur": null,
+ "changkat view kondominium, kuala lumpur": null,
  "cheras ria, kuala lumpur": [
   3.1030506,
   101.7517126
@@ -290,6 +298,8 @@
  "residensi berlian setapak, setapak, kuala lumpur": null,
  "residensi curvo, kuala lumpur": null,
  "residensi curvo, setapak, kuala lumpur": null,
+ "residensi dutamas ria (the fiddlewoodz @ kl metropolis), kuala lumpur": null,
+ "residensi dutamas ria (the fiddlewoodz @ kl metropolis), mont kiara, kuala lumpur": null,
  "residensi emerald damai (emerald hills), kuala lumpur": null,
  "residensi emerald damai (emerald hills), taman desa cheras, kuala lumpur": null,
  "residensi fera, kuala lumpur": null,
@@ -390,6 +400,11 @@
   101.7387405
  ],
  "saville, taman melawati, kuala lumpur": null,
+ "sky vista @ kondominium vista, kuala lumpur": [
+  3.1151819,
+  101.734891
+ ],
+ "sky vista @ kondominium vista, taman bukit ria, kuala lumpur": null,
  "skylon residences, bukit ceylon, kuala lumpur": [
   3.1482906,
   101.7064359
@@ -508,13 +523,17 @@
  "unit no., block c, residensi m vertika, no. 555, jalan cheras, 56000, kuala lumpur": null,
  "unit no., block d, sri putramas condominium, no. 1, jalan putramas 1, off jalan kuching, 51200, kuala lumpur": null,
  "unit no., blok 2, sri kinabalu condominium, jalan 4/27e, wangsa maju seksyen 10, 53300, kuala lumpur": null,
+ "unit no., blok a, changkat view kondominium, jalan dutamas raya, off jalan segambut, 52100, kuala lumpur": null,
  "unit no., blok a, pangsapuri damai vista, jalan damai perdana 1/1, 56000 cheras, kuala lumpur": null,
  "unit no., blok a, pangsapuri damai vista, jalan damai perdana 1/1, 56000, kuala lumpur": null,
  "unit no., blok a, pangsapuri damai vista, jalan damai perdana 1/1, bandar damai perdana, 56000, kuala lumpur": null,
  "unit no., blok b (oakwood park), sri putramas condominium, jalan putramas 1, off jalan kuching, 51200, kuala lumpur": null,
  "unit no., blok b, glenview villa, taman pinggiran cheras, jalan 49, off jalan kuari, 56100, kuala lumpur": null,
  "unit no., blok b, jalan 1a, taman segar, 56100, kuala lumpur": null,
+ "unit no., blok b, pangsapuri damai vista, jalan damai perdana 1/1, 56000, kuala lumpur": null,
+ "unit no., blok e, villa wangsamas kondominium, jalan seri wangsa 2, wangsa maju, 53300, kuala lumpur": null,
  "unit no., casa kiara (blk-b), jalan kiara 3, 50480 mont kiara, kuala lumpur": null,
+ "unit no., casa kiara ii condominium, no. 14, jalan kiara 5, mont kiara, 50480, kuala lumpur": null,
  "unit no., desa view towers, blok 22, jalan 1/4a, off jalan genting klang, 53100, kuala lumpur": null,
  "unit no., desa villas condominium, jalan 4/27e, section 10 wangsa maju, 53300, kuala lumpur": null,
  "unit no., diamond residence, jalan 4/50, off jalan gombak, 53000, kuala lumpur": null,
@@ -550,6 +569,7 @@
  "unit no., residensi bennington, no. 1, jalan arena 1, setapak, 53200, kuala lumpur": null,
  "unit no., residensi berlian setapak, jalan semarak api, off jalan gombak, 53000, kuala lumpur": null,
  "unit no., residensi curvo, no. 1, jalan arena 2, setapak, 53200, kuala lumpur": null,
+ "unit no., residensi dutamas ria (the fiddlewoodz @ kl metropolis), no. 9, jalan dutamas 2, 50480, kuala lumpur": null,
  "unit no., residensi fera, no. 1, jalan wangsa kuarza, wangsa maju, 53300, kuala lumpur": null,
  "unit no., residensi henna, jalan wangsa kuarza, wangsa maju, 53300, kuala lumpur": null,
  "unit no., residensi laman satu melawati (park one), jalan melawati 1, taman melawati, 53100, kuala lumpur": null,
@@ -592,6 +612,8 @@
  ],
  "villa wangsamas condominium, kuala lumpur": null,
  "villa wangsamas condominium, wangsa maju, kuala lumpur": null,
+ "villa wangsamas kondominium, kuala lumpur": null,
+ "villa wangsamas kondominium, wangsa maju, kuala lumpur": null,
  "vista amani condominium, bandar sri permaisuri, kuala lumpur": [
   3.0963306,
   101.7146055
