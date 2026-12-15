@@ -86,8 +86,11 @@ def _probe_feeds() -> None:
         except Exception as e:  # noqa: BLE001
             print(f"- {f['name']}: {type(e).__name__}: {str(e)[:100]}")
             continue
-        hits = [p for p in posts if feeds.matches(p, cfg)]
+        for p in posts:
+            p.currency = f.get("currency", "")
+        kinds = {id(p): feeds.classify(p, cfg) for p in posts}
+        hits = [p for p in posts if kinds[id(p)]]
         newest = max((p.published for p in posts if p.published), default=None)
         print(f"- {f['name']}: {len(posts)} posts, newest {newest}, {len(hits)} for you")
-        for p in posts[:5]:
-            print(f"    {'*' if p in hits else ' '} {p.title[:110]}")
+        for p in hits[:5] + [p for p in posts if not kinds[id(p)]][:3]:
+            print(f"    {kinds[id(p)] or '-':8} {p.title[:110]}")
