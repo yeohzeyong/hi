@@ -1,6 +1,6 @@
-# Auction shortlist - 15 Dec 2026
+# Auction shortlist - 16 Dec 2026
 
-6 listing(s) graded B or better out of 79 evaluated.
+4 listing(s) graded B or better out of 73 evaluated.
 
 ## [B] Westminster Park - Mont Kiara
 - Reserve **RM450,000** (1,098 sqft, RM409.8 psf), auction 2027-02-18
@@ -12,17 +12,6 @@
 - ✅ Headroom to bid up to RM600,000 (discount-limited)
 - https://www.bplelonglist.com/auction/eEtIU0Y5aHRUZnB3cDFmbHZhdjZydz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM450000
 
-## [B] Tower E - Setapak
-- Reserve **RM423,000** (1,270 sqft, RM333.1 psf), auction 2026-12-15
-- **BID**: Bid from RM423,000 up to RM491,000 - stop there.
-- ✅ Building rental yield ~6.8% (rent vs asking price of similar units)
-- ✅ Building completed 2019 (7 years old)
-- ✅ Rent RM4,381 vs installment+maintenance RM2,323 -> 1.89x cover
-- ✅ 35% below market (valued on the cheaper 25% of similar units)
-- ✅ Headroom to bid up to RM491,000 (discount-limited)
-- ⚠️ 1498 m (~19 min) to Rail Petaling
-- https://www.bplelonglist.com/auction/TmNRNkg3SitqdGhKaGFrNjJDc2hZdz09/Lelong-Auction-Condominium-in-Wangsa-Maju-Kuala-Lumpur-for-RM423000
-
 ## [B] Berkeley Park - Mont Kiara
 - Reserve **RM420,000** (1,044 sqft, RM402.3 psf), auction 2027-01-27
 - **VERIFY**: Numbers look good but data is thin or the discount looks too good - confirm comps first. Bid from RM420,000 up to RM570,000 - stop there.
@@ -31,19 +20,6 @@
 - ✅ 44% below market (valued on the cheaper 25% of similar units)
 - ✅ Headroom to bid up to RM570,000 (discount-limited)
 - https://www.bplelonglist.com/auction/Rmd1NGI2a3ltN0lCb3Z0c3h6ZkNzZz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM420000
-
-## [B] Sri Putramas II - Mont Kiara
-- Reserve **RM396,900** (1,173 sqft, RM338.4 psf), auction 2026-12-15
-- **VERIFY**: Numbers look good but data is thin or the discount looks too good - confirm comps first. Bid from RM396,900 up to RM571,000 - stop there.
-- ✅ Rent RM3,177 vs installment+maintenance RM2,176 -> 1.46x cover
-- ✅ 47% below market (valued on the cheaper 25% of similar units)
-- ✅ Round 2: reserve cut 35% from first auction
-- ✅ Headroom to bid up to RM571,000 (discount-limited)
-- ⚠️ Building rental yield ~4.6% (rent vs asking price of similar units)
-- ⚠️ 13 auctions in this building in 12 months - possible distress/oversupply
-- ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
-- ⚠️ 47% discount is unusually deep - verify size, occupancy, arrears and title before trusting it
-- https://www.bplelonglist.com/auction/RUoxY2dsOHd4S0s1a1B5RTFaTmVadz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM396900
 
 ## [B] Sri Putramas II - Mont Kiara
 - Reserve **RM388,800** (1,280 sqft, RM303.8 psf), auction 2027-03-03
