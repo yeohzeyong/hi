@@ -1,0 +1,29 @@
+{
+ "feeds_known": [
+  "Secret Flying",
+  "Fly4free",
+  "The MileLion",
+  "Mainly Miles",
+  "One Mile at a Time",
+  "View from the Wing",
+  "Travel-Dealz",
+  "OzBargain travel",
+  "Turning Left for Less",
+  "Point Hacks",
+  "Premium Flights (from Asia)",
+  "SG Travel Promos (Telegram)",
+  "SG Airfare Promos (Telegram)"
+ ],
+ "feeds_seen": {
+  "https://www.secretflying.com/posts/almaty-kazakhstan-to-paris-france-for-only-361-usd-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/chicago-to-san-juan-puerto-rico-for-only-116-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/crazy-hot-chicago-to-san-juan-puerto-rico-for-only-69-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/error-fare-business-class-from-cairo-egypt-to-jakarta-indonesia-for-only-891-usd-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/error-fare-new-york-to-auckland-new-zealand-for-only-276-one-way/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/istanbul-turkey-to-seoul-south-korea-for-only-e134-one-way/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/melbourne-australia-singapore-544-aud-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/miami-to-baltimore-vice-versa-for-only-19-one-way/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/orlando-florida-to-cartagena-colombia-for-only-59-one-way-or-169-roundtrip/": "2026-12-12T03:08+00:00",
+  "https://www.secretflying.com/posts/seoul-south-korea-to-angeles-philippines-for-only-184-usd-roundtrip/": "2026-12-12T03:08+00:00"
+ }
+}
