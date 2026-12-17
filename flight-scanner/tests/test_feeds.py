@@ -298,8 +298,10 @@ def test_telegram_adverts_and_multi_city_sales():
     sq = ("🛫💙 SINGAPORE AIRLINES: 36 CITIES ON SALE FROM SGD 188! · 🌴 SE Asia: Bangkok, Bali from SGD 188 · "
           "🏮 North Asia: Tokyo, Osaka, Seoul from SGD 498")
     assert tg(sq)[0] is None
-    k, p = tg(sq.replace("SGD 498", "SGD 348"))           # Tokyo at S$348: under 80% of S$530
-    assert k == "deal" and p.price_sgd == 348
+    # super good deals only: 70% of the cheapest city on the line (Seoul S$470 -> S$329)
+    assert tg(sq.replace("SGD 498", "SGD 348"))[0] is None
+    k, p = tg(sq.replace("SGD 498", "SGD 298"))
+    assert k == "deal" and p.price_sgd == 298
     k, p = tg("🔥 Scoot sale · 🇯🇵 Tokyo · 💰 From SGD 287 return")   # city and price on separate lines
     assert k == "deal" and p.price_sgd == 287
     # seen live: three posts that are not a promotion on your route

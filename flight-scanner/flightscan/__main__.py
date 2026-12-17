@@ -142,12 +142,18 @@ def fetch_fares(args, cfg) -> dict | None:
             return {"fares": more, "months": months, "provider": "travelpayouts + google",
                     "health": g.health.to_dict(), "checked": checked}
         try:
-            fares = run(TravelpayoutsProvider(markets=_markets(cfg)))
+            fares = run(TravelpayoutsProvider(markets=_markets(cfg), cfg=cfg, windows=windows))
         except ProviderError as e:
             print(e, file=sys.stderr)
             return None
         routes = {(f.origin, f.destination, f"{f.depart:%Y-%m}") for f in fares}
         print(f"  Fare cache: {len(fares)} fares for {len(routes)} of {len(jobs)} route-months")
+        pairs = [f for f in fares if f.extra.get("two_tickets")]
+        if pairs:
+            best = min(pairs, key=lambda f: f.price_per_adult)
+            print(f"  … {len(pairs)} of them are two one-way tickets cheaper than a return; best "
+                  f"{best.origin}-{best.destination} {best.depart}/{best.ret} {cur.fmt(best.price_per_adult)} "
+                  f"({', '.join(best.extra['legs'])})")
         name = "travelpayouts"
         if source == "auto" and _google_available():
             # The cache only holds what Aviasales users searched in the last

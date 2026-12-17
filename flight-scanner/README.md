@@ -15,11 +15,12 @@ Melbourne, Brisbane, Perth, Gold Coast and Adelaide.
 | Rule | Setting in `config.yaml` |
 |---|---|
 | Price = one adult, return, direct, ticket only (no bags, no hotel) | `party`, `search.max_transfers: 0` |
+| Cheapest return combination: two direct one-way tickets (say Scoot out, AirAsia back) count when together they cost less than any return ticket for those dates | `search.combine_one_ways` |
 | Good weather only: months that are too cold, too hot or rainy are never searched | `search.min_weather_score` |
 | Dates must fit your leave: at least 7 weekdays away, at most 7 days of leave. Public holidays (Singapore) need no leave | `trip.weekdays`, `trip.max_leave_days`, `public_holidays` |
 | Cheapest first. Trips within S$15 of each other: both weekends first, then a public holiday inside, then dates clear of Malaysian school and public holidays, then better weather | `weights.mode: price`, `weights.prefer_within` |
 | Malaysian school holidays (Group B: KL, Selangor) 🏫 and Malaysian public holidays 🇲🇾 are marked: flights from KL are busier and dearer then. They don't change the leave count (that uses Singapore's public holidays) | `peaks` (`kind: school`), `malaysia_public_holidays` |
-| Patient: alert only on promotion-level prices and mistake fares, never on merely cheap ones | `alerts.only_best` |
+| Super good deals only: 30%+ under the normal price (or in the cheapest 10% seen and 20%+ under), a steal price, or a mistake fare. Never merely cheap | `alerts.only_best`, `alerts.promo_min_under` |
 | Deal sites and blogs are read every run for mistake fares from KUL/SIN, bug fares from nearby, and cheap or bugged business class in Asia-Pacific | `deal_feeds`, `bug_alerts` |
 
 With 7 weekdays and 7 days of leave, typical trips are:
@@ -37,7 +38,7 @@ Sat 20 Mar – Tue 30 Mar 2027 (10 nights)
 🗓️ 11 days, 6 days of leave, both weekends, 🎉 Good Friday
 AirAsia X (budget), direct
 💰 S$190 per person, return, direct
-📊 Normal S$330 · cheap under S$290 · promo under S$250
+📊 Normal S$330 · cheap under S$290 · promo under S$231
 [ ✈️ Check & track on Google Flights ]
 ```
 
@@ -92,7 +93,7 @@ scanner keeps the cheapest family total from every scan, in
 |---|---|
 | **Normal** | the median price |
 | **Cheap under** | in the cheapest 25% seen **and** at least 10% under normal |
-| **Promo under** | in the cheapest 10% seen and at least 15% under normal, **or** 25%+ under normal |
+| **Promo under** | in the cheapest 10% seen and at least 20% under normal, **or** 30%+ under normal |
 
 Each threshold needs both conditions because a quarter of all prices are in
 the cheapest 25% by definition, even when prices hardly move.
@@ -257,7 +258,7 @@ the sites where they appear first:
 Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
 
 * **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Beijing, Australia), return, at
-  promotion level: at most 80% of that city's usual price (`baseline_guess`,
+  promotion level: at most 70% of that city's usual price (`baseline_guess`,
   `bug_alerts.deal_max_ratio`). The price must sit with your city: a Telegram sale
   that lists many cities is read line by line, so "Chongqing from S$365 · Seoul
   from S$583" is Seoul at S$583. Low-cost carriers (Scoot, Jetstar, AirAsia ...)

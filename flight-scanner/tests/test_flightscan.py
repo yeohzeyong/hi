@@ -430,3 +430,45 @@ def test_travelpayouts_sends_the_market_of_the_origin():
     tp.search("KUL", "TYO", "2027-10", 0)
     tp.search("SIN", "TYO", "2027-10", 0)
     assert seen == ["my", "my", "sg", "sg"]
+
+
+def test_two_one_way_tickets_when_cheaper_than_a_return(cfg):
+    from flightscan.leave import trip_pairs
+    (dep, ret), (dep2, ret2) = trip_pairs("2027-10", cfg)[:2]
+    returns = [{"origin_airport": "SIN", "destination_airport": "KIX", "price": 600, "airline": "SQ",
+                "departure_at": f"{dep}T09:00:00+08:00", "return_at": f"{ret}T10:00:00+09:00",
+                "transfers": 0, "return_transfers": 0, "duration": 800, "link": "/r"},
+               {"origin_airport": "SIN", "destination_airport": "KIX", "price": 400, "airline": "SQ",
+                "departure_at": f"{dep2}T09:00:00+08:00", "return_at": f"{ret2}T10:00:00+09:00",
+                "transfers": 0, "return_transfers": 0, "duration": 800, "link": "/r2"}]
+    out = [{"price": 200, "airline": "TR", "departure_at": f"{d}T01:00:00+08:00", "transfers": 0,
+            "duration": 400, "link": "/o"} for d in (dep, dep2)]
+    out.append({"price": 150, "airline": "D7", "departure_at": f"{dep}T02:00:00+08:00", "transfers": 1,
+                "duration": 600, "link": "/stop"})                         # one stop: not direct
+    back = [{"price": 250, "airline": "AK", "departure_at": f"{r}T11:00:00+09:00", "transfers": 0,
+             "duration": 400, "link": "/b"} for r in (ret, ret2)]
+    calls = []
+
+    class Resp:
+        status_code = 200
+        def __init__(self, data): self.data = data
+        def raise_for_status(self): pass
+        def json(self): return {"success": True, "data": self.data}
+
+    class Session:
+        def get(self, url, params, headers, timeout):
+            calls.append((params["origin"], params["one_way"], params["departure_at"]))
+            if params["one_way"] == "false":
+                return Resp(returns if params["return_at"] == "2027-10" else [])
+            return Resp(out if params["origin"] == "SIN" else back)
+
+    fares = TravelpayoutsProvider("t", Session(), cfg=cfg).search("SIN", "OSA", "2027-10", 0)
+    pairs = [f for f in fares if f.extra.get("two_tickets")]
+    # S$200 + S$250 beats the S$600 return, but not the S$400 one on the other dates
+    assert [(f.depart, f.ret, f.price_per_adult, f.airline) for f in pairs] == [(dep, ret, 450, "TR+AK")]
+    assert pairs[0].transfers_out == 0 and pairs[0].extra["return_link"].endswith("/b")
+    one_ways = [c for c in calls if c[1] == "true"]
+    assert len(one_ways) == len(set(one_ways))               # each one-way month asked once
+
+    no_pairs = TravelpayoutsProvider("t", Session()).search("SIN", "OSA", "2027-10", 0)
+    assert not any(f.extra.get("two_tickets") for f in no_pairs)   # without the leave rules: off
