@@ -1,4 +1,4 @@
-# Flight scanner: Japan, Korea, Taiwan & Australia from KL or Singapore
+# Flight scanner: Japan, Korea, Taiwan, Beijing & Australia from KL or Singapore
 
 A personal flight-deal watcher. It looks for the **cheapest return ticket
 per person, direct**, from Kuala Lumpur (KUL) or Singapore (SIN), on dates
@@ -7,7 +7,7 @@ Telegram when one is cheap. All prices are in **Singapore dollars (S$)**
 (`currency` in `config.yaml`).
 
 Destinations: Tokyo (NRT/HND), Osaka (KIX), Sapporo (CTS), Fukuoka, Seoul (ICN),
-Busan, Jeju, Taipei (TPE), Kaohsiung (KHH), and in **Australia**: Sydney,
+Busan, Jeju, Taipei (TPE), Kaohsiung (KHH), Beijing (PEK/PKX), and in **Australia**: Sydney,
 Melbourne, Brisbane, Perth, Gold Coast and Adelaide.
 
 ## The rules, in one place
@@ -61,6 +61,7 @@ as deals.
 | Busan / Jeju | cold | cold | chilly | ✅ | ✅ | humid | hot | hot | warm | ✅ | ✅ | cold |
 | Taipei | ✅ drizzly | ✅ | ✅ | warm | plum rain | plum rain, hot | hot, typhoons | hot, typhoons | hot | warm | ✅ | ✅ |
 | Kaohsiung | ✅ dry, sunny | ✅ | warm | hot | hot | rainy | hot | typhoons | hot | hot | hot | ✅ |
+| Beijing | freezing | freezing | cold, dust | ✅ blossoms | warm | hot | hot, storms | hot, rainy | borderline | ✅ golden autumn | cold | freezing |
 | Sydney | hot | hot, humid | warm | ✅ | ✅ | ✅ | ✅ cool | ✅ | ✅ | ✅ | ✅ jacarandas | warm |
 | Melbourne | hot spells | hot spells | ✅ | ✅ | ✅ | chilly | chilly | chilly | ✅ | ✅ | ✅ | ✅ |
 | Brisbane / Gold Coast | hot, storms | hot, wet | hot, wet | warm | ✅ | ✅ | ✅ | ✅ | ✅ (Gold Coast) | warm | hot | hot |
@@ -255,7 +256,7 @@ the sites where they appear first:
 
 Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
 
-* **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Australia), return, at
+* **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Beijing, Australia), return, at
   promotion level: at most 80% of that city's usual price (`baseline_guess`,
   `bug_alerts.deal_max_ratio`). The price must sit with your city: a Telegram sale
   that lists many cities is read line by line, so "Chongqing from S$365 · Seoul

@@ -105,6 +105,12 @@ def refresh(trips, hist: dict, cfg: dict, session=None, key: str | None = None) 
         if ins:
             hist["insights"][k] = ins
             done += 1
+            print(f"  Google price check (SerpApi) {k} {ins['dates']}: {ins['level'] or '?'}, "
+                  f"lowest {ins.get('lowest')}, typical {ins.get('typical_low')}–{ins.get('typical_high')}")
+        else:
+            print(f"  Google price check (SerpApi) {k}: no price verdict from Google")
+    if seen:
+        print(f"  SerpApi: {calls.get(today, 0)} of {per_day} lookups used today, {done} answered")
     return done
 
 

@@ -1,1 +1,1 @@
-"""Family flight scanner: KUL/SIN -> Japan, Korea, Taiwan & Australia, comfortable months only."""
+"""Family flight scanner: KUL/SIN -> Japan, Korea, Taiwan, Beijing & Australia, comfortable months only."""

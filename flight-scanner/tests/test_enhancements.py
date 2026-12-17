@@ -919,3 +919,47 @@ def test_google_parser_no_flights_and_bad_page():
             "data:[1], errorHasStatus: true, sideChannel: {}});</script>")
     with pytest.raises(NoFlightsFound):
         parse_google(page)
+
+
+def test_google_home_page_is_a_failure_not_an_empty_answer():
+    # 16 Dec 2026: Google answered fast-flights' old links with its home page,
+    # whose ds:1 is short ([[None, None, 0, "id"], [[8, ...]]]); it was counted
+    # as "ok" with no fares, so the scan saw nothing for a day without alarm.
+    pytest.importorskip("selectolax")
+    from flightscan.providers import parse_google
+    home = [[None, None, 0, "vdIja5zgFvWn5LcPw_6O0QY"], [[8, None, None, None, None, None, None, None,
+                                                         [None, None, None, None, None, None, None, [5]]]]]
+    with pytest.raises(ValueError, match="without search results"):
+        parse_google(_google_page(home))
+
+
+def test_google_link_uses_the_current_layout():
+    import base64
+    from flightscan.providers import google_tfs, google_url
+
+    def raw(t):
+        return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))
+    t = raw(google_tfs([("2027-01-31", "KUL", "NRT"), ("2027-02-07", "NRT", "KUL")],
+                       adults=2, children=1, max_stops=0, hours=(7, 22)))
+    assert t.startswith(b"\x08\x1c\x10\x02")                  # 1=28, 2=2: what Google now expects
+    assert b"\x12\n2027-01-31(\x00@\x07H\x16" in t            # date, direct only, 07-22 departures
+    assert b"j\x07\x08\x01\x12\x03KUL" in t and b"r\x07\x08\x01\x12\x03NRT" in t   # airports typed
+    assert b"@\x01@\x01@\x02" in t                            # two adults and a child
+    assert t.endswith(b"H\x01p\x01\x88\x01\x01\x98\x01\x01")  # economy, 14=1, no self-transfer, return
+    one = raw(google_tfs([("2027-01-31", "KUL", "TPE")], one_way=True, hide_self_transfer=False))
+    assert one.endswith(b"\x98\x01\x02") and b"\x88\x01" not in one
+    assert google_url("abc").startswith("https://www.google.com/travel/flights?tfs=abc&hl=en&curr=")
+
+
+def test_browser_reads_the_results_google_fetches():
+    import json
+    from flightscan.browser import batch_payloads
+    from flightscan.providers import google_rows
+    inner = [None, None, [[[["MH", ["Malaysia Airlines"], [_seg("KUL", "NRT", 23, 405)]], [[None, 1688]]]]],
+             None]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", None, json.dumps(inner)], ["di", 52]]) + "\n25\n[[\"e\",4]]\n"
+    payloads = batch_payloads(body)
+    assert len(payloads) == 1
+    out = google_rows(payloads[0])
+    assert [(r.type, r.price, r.flights[0].departure.time) for r in out] == [("MH", 1688, (23, 0))]
+    assert batch_payloads("<html>nope</html>") == []

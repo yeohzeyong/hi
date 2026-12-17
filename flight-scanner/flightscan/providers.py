@@ -228,34 +228,87 @@ class Health:
                 "blocked": self.blocked, "broken": self.broken}
 
 
+def _pb_varint(value: int) -> bytes:
+    out = b""
+    while True:
+        byte, value = value & 0x7F, value >> 7
+        out += bytes([byte | (0x80 if value else 0)])
+        if not value:
+            return out
+
+
+def _pb(field: int, value) -> bytes:
+    """One protobuf field: an int (varint) or bytes/str (length-delimited)."""
+    if isinstance(value, int):
+        return _pb_varint(field << 3) + _pb_varint(value)
+    data = value.encode() if isinstance(value, str) else value
+    return _pb_varint(field << 3 | 2) + _pb_varint(len(data)) + data
+
+
+def google_tfs(legs, adults=1, children=0, infants=0, max_stops=None, hours=None,
+               one_way=False, seat=1, hide_self_transfer=True) -> str:
+    """The `tfs` value of a Google Flights search link.
+
+    Since about 16 Dec 2026 Google answers fast-flights 3.1.0's links with its
+    plain home page (no flights, but HTTP 200 and no error). Its own links now
+    open with fields 1=28 and 2=2, mark each airport as an airport (1=1) and
+    carry 14=1, the layout punitarani/fli 0.11 uses; this builds that layout.
+
+    legs: [(date "YYYY-MM-DD", from IATA, to IATA), ...]. Passengers: 1 adult,
+    2 child, 3 infant on a lap. max_stops 0 = direct. hours: (earliest,
+    latest) departure hour of the first leg. seat 1 = economy.
+    """
+    import base64
+
+    body = _pb(1, 28) + _pb(2, 2)
+    for i, (day, frm, to) in enumerate(legs):
+        seg = _pb(2, day)
+        if max_stops is not None:
+            seg += _pb(5, max_stops)
+        if hours and i == 0:
+            seg += _pb(8, hours[0]) + _pb(9, hours[1])
+        seg += _pb(13, _pb(1, 1) + _pb(2, frm)) + _pb(14, _pb(1, 1) + _pb(2, to))
+        body += _pb(3, seg)
+    for kind, n in ((1, adults), (2, children), (3, infants)):
+        body += _pb(8, kind) * n
+    body += _pb(9, seat) + _pb(14, 1)
+    if hide_self_transfer:
+        body += _pb(17, 1)
+    body += _pb(19, 2 if one_way else 1)
+    return base64.urlsafe_b64encode(body).decode().rstrip("=")
+
+
+def google_url(tfs: str) -> str:
+    return f"https://www.google.com/travel/flights?tfs={tfs}&hl=en&curr={cur.CODE}"
+
+
 def _default_fetch(params: dict):
     # Imported here so the alert job (which holds the secrets) never needs it.
-    from fast_flights import FlightQuery, Passengers, create_query
     from primp import Client
 
-    legs = [FlightQuery(date=params["depart"], from_airport=params["origin"],
-                        to_airport=params["airport"], **params["hours"]),
-            FlightQuery(date=params["ret"], from_airport=params["airport"],
-                        to_airport=params["origin"])]
-    q = create_query(
-        flights=legs, trip="round-trip", seat="economy",
-        passengers=Passengers(adults=params["adults"], children=params["children"],
-                              infants_on_lap=params["infants"]),
-        currency=cur.CODE, language="en", max_stops=params["max_stops"],
-        hide_separate_and_self_transfer=True,   # no re-checking bags with kids
+    hours = params.get("hours") or {}
+    tfs = google_tfs(
+        [(params["depart"], params["origin"], params["airport"]),
+         (params["ret"], params["airport"], params["origin"])],
+        adults=params["adults"], children=params["children"], infants=params["infants"],
+        max_stops=params["max_stops"],
+        hours=(hours["earliest_departure_hour"], hours["latest_departure_hour"]) if hours else None,
+        hide_self_transfer=True,   # no re-checking bags with kids
     )
-    # Same request as fast_flights.get_flights, plus a timeout: without one a
-    # single stuck request can hold the job until GitHub kills it.
-    # A bot-check page is often a one-off for that session: try once more with
-    # a fresh client and no cookies (as punitarani/fli does) before giving up.
+    url = google_url(tfs)
+    # A timeout: without one a single stuck request can hold the job until
+    # GitHub kills it. A bot-check page is often a one-off for that session:
+    # try once more with a fresh client and no cookies (as punitarani/fli
+    # does) before giving up.
     for attempt in range(2):
         client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
                         cookie_store=True, timeout=params.get("timeout", 25))
-        res = client.get("https://www.google.com/travel/flights", params=q.params())
+        res = client.get("https://www.google.com/travel/flights",
+                         params={"tfs": tfs, "hl": "en", "curr": cur.CODE})
         if res.status_code == 429:
             raise GoogleBlocked("Google rate limit (HTTP 429)")
         if "<title>Verifying" not in (res.text or "")[:5000]:
-            return parse_google(res.text), q.url()
+            return parse_google(res.text), url
         if attempt == 0:
             time.sleep(1.5)
     raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
@@ -273,7 +326,6 @@ def parse_google(html: str) -> list:
     odd entry, is skipped instead of losing the whole page.
     """
     import json
-    from types import SimpleNamespace as NS
     from selectolax.lexbor import LexborHTMLParser
 
     script = LexborHTMLParser(html).css_first(r"script.ds\:1")
@@ -283,6 +335,19 @@ def parse_google(html: str) -> list:
     if data.endswith("errorHasStatus: true"):
         raise NoFlightsFound("no flights found")
     payload = json.loads(data)
+    if not isinstance(payload, list) or len(payload) < 4:
+        # 16 Dec 2026: an out-of-date link got Google's home page, whose ds:1
+        # holds no result lists. It must count as a failure, not "ok, no fares".
+        raise ValueError("Google sent a page without search results (its home page?): "
+                         "the search link may be out of date")
+
+    return google_rows(payload)
+
+
+def google_rows(payload) -> list:
+    """The flights in Google's result data (the page's ds:1 block, or the
+    GetShoppingResults answer a browser fetches): lists [2] and [3]."""
+    from types import SimpleNamespace as NS
 
     def at(x, *path):
         for i in path:
@@ -506,7 +571,7 @@ class GoogleFlightsProvider:
 
 # Rough round-trip economy level per adult, MYR, from KUL with a budget carrier
 _DEMO_BASE = {"TYO": 1500, "OSA": 1400, "SPK": 1750, "FUK": 1650,
-              "SEL": 1300, "PUS": 1500, "CJU": 1450, "TPE": 1050, "KHH": 1100,
+              "SEL": 1300, "PUS": 1500, "CJU": 1450, "TPE": 1050, "KHH": 1100, "BJS": 1250,
               "SYD": 1900, "MEL": 1900, "BNE": 1800, "PER": 1300, "OOL": 1700, "ADL": 2000}
 # Month price level (school holidays, festivals, sakura, autumn leaves)
 _DEMO_SEASON = {1: 0.95, 2: 0.9, 3: 1.05, 4: 1.2, 5: 0.95, 6: 1.0,
@@ -517,13 +582,14 @@ _DEMO_CARRIERS = {
 }
 _DEMO_FULL_BY_COUNTRY = {  # full-service airlines that fly each country
     "JP": ["JL", "NH"], "KR": ["KE", "OZ"], "TW": ["CI", "BR", "JX"], "AU": ["QF"],
+    "CN": ["CA", "CZ", "MU"],
 }
 _DEMO_COUNTRY = {"TYO": "JP", "OSA": "JP", "SPK": "JP", "FUK": "JP",
-                 "SEL": "KR", "PUS": "KR", "CJU": "KR", "TPE": "TW", "KHH": "TW",
+                 "SEL": "KR", "PUS": "KR", "CJU": "KR", "TPE": "TW", "KHH": "TW", "BJS": "CN",
                  "SYD": "AU", "MEL": "AU", "BNE": "AU", "PER": "AU", "OOL": "AU", "ADL": "AU"}
 _DEMO_DIRECT = {  # routes the demo pretends are flown non-stop
-    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH", "SYD", "MEL", "PER", "OOL"},
-    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH",
+    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH", "BJS", "SYD", "MEL", "PER", "OOL"},
+    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH", "BJS",
             "SYD", "MEL", "BNE", "PER", "OOL", "ADL"},
 }
 
@@ -591,7 +657,7 @@ class DemoProvider:
             full = [home] + _DEMO_FULL_BY_COUNTRY.get(_DEMO_COUNTRY.get(destination), carriers["full"])
             airline = carriers["budget"] if budget else rnd.choice(full)
             hours = {"TYO": 7, "OSA": 6.5, "SPK": 8, "FUK": 6, "SEL": 6.5,
-                     "PUS": 6, "CJU": 6, "TPE": 4.5, "KHH": 4, "SYD": 8, "MEL": 8,
+                     "PUS": 6, "CJU": 6, "TPE": 4.5, "KHH": 4, "BJS": 6.5, "SYD": 8, "MEL": 8,
                      "BNE": 7.5, "PER": 5, "OOL": 7.5, "ADL": 7}.get(destination, 7)
             dur = int((hours * 2 + stops * 2 * 3.5) * 60)
             # budget long-haul flights from KUL often leave around midnight

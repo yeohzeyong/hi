@@ -12,55 +12,73 @@ from datetime import date, timedelta
 
 
 def _variants(dep: str, ret: str):
+    """(name, tfs) pairs: fast-flights' old link once, then the scanner's own."""
     from fast_flights import FlightQuery, Passengers, create_query
 
-    def q(trip="round-trip", pax=(1, 0), stops=None, hide=False, lang="en", cur="MYR",
-          dest="NRT"):
-        legs = [FlightQuery(date=dep, from_airport="KUL", to_airport=dest)]
-        if trip == "round-trip":
-            legs.append(FlightQuery(date=ret, from_airport=dest, to_airport="KUL"))
-        return create_query(flights=legs, trip=trip, seat="economy",
-                            passengers=Passengers(adults=pax[0], children=pax[1]),
-                            language=lang, currency=cur, max_stops=stops,
-                            hide_separate_and_self_transfer=hide)
+    from .providers import google_tfs
+
+    old = create_query(flights=[FlightQuery(date=dep, from_airport="KUL", to_airport="NRT"),
+                                FlightQuery(date=ret, from_airport="NRT", to_airport="KUL")],
+                       trip="round-trip", seat="economy", passengers=Passengers(adults=1),
+                       language="en", currency="MYR").params()["tfs"]
+
+    def q(dest="NRT", one_way=False, **kw):
+        legs = [(dep, "KUL", dest)] + ([] if one_way else [(ret, dest, "KUL")])
+        return google_tfs(legs, one_way=one_way, **kw)
     return [
-        ("1 adult, one-way, defaults", q(trip="one-way", lang="", cur="")),
-        ("1 adult, one-way, en/MYR", q(trip="one-way")),
-        ("1 adult, round trip", q()),
-        ("2A+2C, round trip", q(pax=(2, 2))),
-        ("2A+2C, max_stops=0", q(pax=(2, 2), stops=0)),
-        ("2A+2C, max_stops=1", q(pax=(2, 2), stops=1)),
-        ("2A+2C, hide self-transfer", q(pax=(2, 2), hide=True)),
-        ("scanner's exact query", q(pax=(2, 2), stops=0, hide=True)),
-        ("scanner's query to TPE", q(pax=(2, 2), stops=0, hide=True, dest="TPE")),
+        ("fast-flights 3.1.0 link, 1 adult (old)", old),
+        ("1 adult, one-way", q(one_way=True, hide_self_transfer=False)),
+        ("1 adult, round trip", q(hide_self_transfer=False)),
+        ("2A+2C, round trip", q(adults=2, children=2, hide_self_transfer=False)),
+        ("2A+2C, direct", q(adults=2, children=2, max_stops=0, hide_self_transfer=False)),
+        ("scanner's exact query", q(adults=2, children=2, max_stops=0)),
+        ("scanner's query to TPE", q(dest="TPE", adults=2, children=2, max_stops=0)),
+        ("1 adult, departures 07-22", q(max_stops=0, hours=(7, 22))),
     ]
 
 
 def run(days_ahead: int = 45) -> int:
-    from fast_flights.parser import parse
+    from .providers import parse_google
     from primp import Client
 
     dep = date.today() + timedelta(days=days_ahead)
     ret = dep + timedelta(days=7)
     print(f"Probe: KUL ⇄ Tokyo/Taipei, {dep} → {ret}")
-    for name, query in _variants(dep.isoformat(), ret.isoformat()):
+    tries = [(n, q, {}) for n, q in _variants(dep.isoformat(), ret.isoformat())]
+    base = tries[2][1]
+    own = ("CBwQAhoeEgoyMDI3LTAxLTMxagcIARIDS1VMcgcIARIDTlJUGh4SCjIwMjctMDItMDdqBwgBEgNOUlRyBwgBEgNLVUxAAUgBcAGCAQsI____________AZgBAQ")
+    tries = [("Google's own link, /search", own, {"_path": "/search"}),
+             ("our link, /search", base, {"_path": "/search"})] + tries
+    tries += [("1 adult, round trip, gl=US", base, {"gl": "US"}),
+              ("1 adult, round trip, gl=MY", base, {"gl": "MY"}),
+              ("1 adult, round trip, gl=MY, no curr", base, {"gl": "MY", "curr": None})]
+    for name, query, extra in tries:
         client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
                         cookie_store=True, timeout=25)
         try:
-            res = client.get("https://www.google.com/travel/flights", params=query.params())
+            path = extra.get("_path", "")
+            res = client.get("https://www.google.com/travel/flights" + path,
+                             params={k: v for k, v in {"tfs": query, "hl": "en", "curr": "MYR",
+                                                       **extra}.items() if v and k != "_path"})
         except Exception as e:  # noqa: BLE001
             print(f"- {name}: request failed: {type(e).__name__}: {e}")
             continue
         html = res.text or ""
+        keys = re.findall(r"AF_initDataCallback\(\{key: '([^']+)'.*?data:(.*?), sideChannel", html, re.S)
+        print(f"    url {str(getattr(res, 'url', ''))[:120]}")
+        print("    data blocks: " + ", ".join(f"{k} {len(d):,}" for k, d in keys)
+              + f" · KUL x{html.count('KUL')} · NRT x{html.count('NRT')} · MYR x{html.count('MYR')}")
         title = re.search(r"<title>(.*?)</title>", html, re.S)
         info = f"HTTP {res.status_code}, {len(html)} bytes, title {title.group(1)[:60]!r}" if title \
             else f"HTTP {res.status_code}, {len(html)} bytes"
         try:
-            flights = parse(html)
+            flights = parse_google(html)
             direct = [f for f in flights if len(getattr(f, "flights", []) or []) == 1]
             cheapest = min((f.price for f in flights if f.price), default=None)
             print(f"- {name}: OK {len(flights)} results ({len(direct)} direct), "
                   f"cheapest {cheapest} · {info}")
+            if not flights:
+                _shape(html)
         except Exception as e:  # noqa: BLE001
             print(f"- {name}: {type(e).__name__}: {str(e)[:80]} · {info}")
             if "ds:1" not in html:
@@ -68,6 +86,43 @@ def run(days_ahead: int = 45) -> int:
                       + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))[:200])
     _probe_feeds()
     return 0
+
+
+def _shape(html: str) -> None:
+    """Google answered but nothing was read: print the layout of its data so a
+    changed page can be fixed from the log alone."""
+    import json
+    from selectolax.lexbor import LexborHTMLParser
+
+    script = LexborHTMLParser(html).css_first(r"script.ds\:1")
+    if script is None:
+        print("    no ds:1 block")
+        return
+    try:
+        payload = json.loads(script.text().split("data:", 1)[1].rsplit(",", 1)[0])
+    except Exception as e:  # noqa: BLE001
+        print(f"    ds:1 not JSON: {e}")
+        return
+
+    def sketch(x, depth=0):
+        if isinstance(x, list):
+            if depth >= 3:
+                return f"[{len(x)}]"
+            return "[" + ", ".join(sketch(v, depth + 1) for v in x[:12]) + (", …" if len(x) > 12 else "") + "]"
+        return repr(x)[:24]
+    print(f"    payload has {len(payload)} parts")
+    for i, part in enumerate(payload[:8]):
+        print(f"    [{i}] {sketch(part)[:400]}")
+    for i in (2, 3):
+        try:
+            first = payload[i][0][0]
+            print(f"    first of [{i}][0]: {json.dumps(first)[:1500]}")
+        except Exception:  # noqa: BLE001
+            pass
+    # where do prices sit? look for any list [None, <int>] under a [[...]] at depth 2-4
+    text = json.dumps(payload)
+    print(f"    payload {len(text):,} chars; 'MYR' x{text.count('MYR')}; 'NRT' x{text.count('NRT')}; "
+          f"'TPE' x{text.count('TPE')}")
 
 
 def _probe_feeds() -> None:
