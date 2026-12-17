@@ -37,7 +37,7 @@ def _variants(dep: str, ret: str):
 
 
 def run(days_ahead: int = 45) -> int:
-    from fast_flights.parser import parse
+    from .providers import parse_google
     from primp import Client
 
     dep = date.today() + timedelta(days=days_ahead)
@@ -56,11 +56,13 @@ def run(days_ahead: int = 45) -> int:
         info = f"HTTP {res.status_code}, {len(html)} bytes, title {title.group(1)[:60]!r}" if title \
             else f"HTTP {res.status_code}, {len(html)} bytes"
         try:
-            flights = parse(html)
+            flights = parse_google(html)
             direct = [f for f in flights if len(getattr(f, "flights", []) or []) == 1]
             cheapest = min((f.price for f in flights if f.price), default=None)
             print(f"- {name}: OK {len(flights)} results ({len(direct)} direct), "
                   f"cheapest {cheapest} · {info}")
+            if not flights:
+                _shape(html)
         except Exception as e:  # noqa: BLE001
             print(f"- {name}: {type(e).__name__}: {str(e)[:80]} · {info}")
             if "ds:1" not in html:
@@ -68,6 +70,43 @@ def run(days_ahead: int = 45) -> int:
                       + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))[:200])
     _probe_feeds()
     return 0
+
+
+def _shape(html: str) -> None:
+    """Google answered but nothing was read: print the layout of its data so a
+    changed page can be fixed from the log alone."""
+    import json
+    from selectolax.lexbor import LexborHTMLParser
+
+    script = LexborHTMLParser(html).css_first(r"script.ds\:1")
+    if script is None:
+        print("    no ds:1 block")
+        return
+    try:
+        payload = json.loads(script.text().split("data:", 1)[1].rsplit(",", 1)[0])
+    except Exception as e:  # noqa: BLE001
+        print(f"    ds:1 not JSON: {e}")
+        return
+
+    def sketch(x, depth=0):
+        if isinstance(x, list):
+            if depth >= 3:
+                return f"[{len(x)}]"
+            return "[" + ", ".join(sketch(v, depth + 1) for v in x[:12]) + (", …" if len(x) > 12 else "") + "]"
+        return repr(x)[:24]
+    print(f"    payload has {len(payload)} parts")
+    for i, part in enumerate(payload[:8]):
+        print(f"    [{i}] {sketch(part)[:400]}")
+    for i in (2, 3):
+        try:
+            first = payload[i][0][0]
+            print(f"    first of [{i}][0]: {json.dumps(first)[:1500]}")
+        except Exception:  # noqa: BLE001
+            pass
+    # where do prices sit? look for any list [None, <int>] under a [[...]] at depth 2-4
+    text = json.dumps(payload)
+    print(f"    payload {len(text):,} chars; 'MYR' x{text.count('MYR')}; 'NRT' x{text.count('NRT')}; "
+          f"'TPE' x{text.count('TPE')}")
 
 
 def _probe_feeds() -> None:
