@@ -247,9 +247,13 @@ def form_search(b: "Browser", frm: str, to: str, dep, ret) -> dict:
             page.keyboard.press("Control+A")
             page.keyboard.type(code, delay=80)
             page.wait_for_timeout(1500)
-            option = page.locator("ul[role=listbox] li").first
-            steps.append(f"{label} options {page.locator('ul[role=listbox] li').count()}")
-            option.click()
+            option = page.locator(f"li[role=option]:visible:has-text('{code}')").first
+            steps.append(f"{label} options {page.locator('li[role=option]:visible').count()}")
+            try:
+                option.click(timeout=5000)
+            except Exception:  # noqa: BLE001
+                page.keyboard.press("Enter")
+                steps.append("(Enter)")
             page.wait_for_timeout(800)
         page.get_by_role("textbox", name=re.compile("Departure")).first.click()
         page.wait_for_timeout(1000)
