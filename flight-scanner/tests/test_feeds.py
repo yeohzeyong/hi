@@ -245,7 +245,7 @@ TG = """<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class=
 def test_telegram_channel_web_preview():
     ps = feeds.parse_telegram(TG, "SGTP")
     assert [p.link for p in ps] == ["https://t.me/SGTravelPromos/1900", "https://t.me/SGTravelPromos/1901"]
-    assert ps[0].title == "Singapore → Tokyo from S$198 return"          # the route line, not the banner
+    assert ps[0].title.startswith("🔥 SCOOT FLASH SALE 🔥 · Singapore → Tokyo from S$198 return")
     assert ps[0].published == NOW - timedelta(hours=2)
     assert "SCOOT FLASH SALE" in ps[0].summary
     for p in ps:
@@ -264,3 +264,20 @@ def test_deal_posts_need_a_promotion_level_price():
     assert kind("Kuala Lumpur to Tokyo, Japan for only $450 USD roundtrip")[0] is None        # S$608
     assert kind("ERROR FARE: Kuala Lumpur to Tokyo for $450 USD roundtrip")[0] == "deal"      # a bug: always
     assert kind("Singapore to Taipei, Taiwan: sale fares this week roundtrip")[0] == "deal"   # no price: send
+
+
+def test_channel_that_never_names_its_start_city():
+    p = feeds.Post("SGAP", "🇯🇵 Tokyo → from SGD 287 · Scoot · Mar–May 2027", "https://t.me/x/1", NOW)
+    p.currency = "SGD"
+    assert feeds.classify(p, CFG) is None                   # no start city: not "your route"
+    p.origin = "Singapore"
+    assert feeds.classify(p, CFG) == "deal"                 # Singapore → Tokyo S$287 (usual S$530)
+    far = feeds.Post("SGAP", "🇦🇺 Melbourne → from SGD 856", "https://t.me/x/2", NOW, origin="Singapore")
+    far.currency = "SGD"
+    assert feeds.classify(far, CFG) is None                 # S$856 is not a promotion
+
+
+def test_business_class_price_below_the_title():
+    k, p = kind("Bangkok → Melbourne Business Class Flight Deal", "Return flights from €899 with Thai", "EUR")
+    assert k == "premium" and round(p.price_sgd) == round(899 * 1.45)
+    assert kind("Beijing → Madrid Business Class Flight Deal", "from €899")[0] is None    # far from home

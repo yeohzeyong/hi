@@ -250,7 +250,7 @@ the sites where they appear first:
 | Travel-Dealz | business class deals, many starting in Asia |
 | OzBargain (travel) | Qantas / Jetstar / Virgin bugs, posted by Australians within minutes |
 | Turning Left for Less, Point Hacks | premium-cabin deals (UK and Australian points blogs) |
-| Premium Flights "from Asia", AiFly "from Kuala Lumpur" | business-class deals from Asia; deals from KL |
+| Premium Flights "from Asia" | business-class deals starting in Asia |
 | Telegram: SG Travel Promos, SG Airfare Promos | Singapore deal channels (Scoot, AirAsia, SQ sales), read through their public web preview |
 
 Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):

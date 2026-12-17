@@ -310,10 +310,10 @@ deal_feeds:
     - {name: Point Hacks, url: "https://www.pointhacks.com.au/feed/", currency: AUD}
     - {name: Premium Flights (from Asia), currency: EUR,
        url: "https://premium-flights.com/category/cheap-business-class-flights/business-class-deals-from-asia/feed/"}
-    - {name: AiFly (from KL), url: "https://aifly.one/category/deals-from-kuala-lumpur/feed/"}
     # Public Telegram channels, read through their web preview (t.me/s/...)
-    - {name: SG Travel Promos (Telegram), telegram: SGTravelPromos, currency: SGD}
-    - {name: SG Airfare Promos (Telegram), telegram: sgAirfarePromos, currency: SGD}
+    # `from`: where the channel's fares start when a post doesn't say.
+    - {name: SG Travel Promos (Telegram), telegram: SGTravelPromos, currency: SGD, from: Singapore}
+    - {name: SG Airfare Promos (Telegram), telegram: sgAirfarePromos, currency: SGD, from: Singapore}
 
 # Bug (mistake) fares and cheap business class from the feeds above, beyond
 # your own KUL/SIN routes (see flightscan/feeds.py):

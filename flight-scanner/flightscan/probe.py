@@ -92,6 +92,7 @@ def _probe_feeds() -> None:
             continue
         for p in posts:
             p.currency = f.get("currency", "")
+            p.origin = f.get("from", "")
         kinds = {id(p): feeds.classify(p, cfg) for p in posts}
         hits = [p for p in posts if kinds[id(p)]]
         newest = max((p.published for p in posts if p.published), default=None)
