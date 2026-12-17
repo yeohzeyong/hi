@@ -218,3 +218,16 @@ def test_bugs_command_keeps_its_own_file_and_retries_failed_sends(tmp_path, monk
     sent.clear()
     assert m.main(["bugs", "--state", str(state), "--test"]) == 0          # test alert goes out
     assert len(sent) == 1 and sent[0].text.startswith("[TEST]")
+
+
+def test_broken_xml_feed_is_still_read():
+    xml = ('<?xml version="1.0"?><rss version="2.0"><channel><title>Travel-Dealz</title>'
+           '<item><title><![CDATA[Business Class from Bangkok to Europe for €899 return&nbsp;]]></title>'
+           '<link>https://travel-dealz.com/deal/x</link><pubDate>Sat, 12 Dec 2026 01:00:00 +0000</pubDate>'
+           '<description><![CDATA[<p>Lie-flat\x0b seats</p>]]></description></item></channel></rss>')
+    ps = feeds.parse(xml, "TD")
+    assert len(ps) == 1 and ps[0].title.startswith("Business Class from Bangkok")
+    assert ps[0].published == NOW - timedelta(hours=2)
+    p = ps[0]
+    p.currency = "EUR"
+    assert feeds.classify(p, CFG) == "premium"            # €899 ≈ S$1,304, under S$1,500

@@ -100,12 +100,33 @@ def _date(s: str) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+def _loose(xml: str, feed: str) -> list[Post]:
+    """RSS whose XML is broken (one bad character or "&nbsp;" makes the strict
+    parser reject the whole feed): read the <item> blocks one by one."""
+    from html import unescape
+
+    def tag(block, name):
+        m = re.search(rf"<{name}\b[^>]*>(.*?)</{name}>", block, re.S | re.I)
+        if not m:
+            return ""
+        v = re.sub(r"^\s*<!\[CDATA\[(.*)\]\]>\s*$", r"\1", m.group(1), flags=re.S)
+        return unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", v))).strip()
+
+    posts = []
+    for block in re.findall(r"<item\b.*?</item>", xml, re.S | re.I):
+        title, link = tag(block, "title"), tag(block, "link")
+        if title and link.startswith("http"):
+            posts.append(Post(feed, title, link, _date(tag(block, "pubDate")),
+                              tag(block, "description")[:300]))
+    return posts
+
+
 def parse(xml: str, feed: str) -> list[Post]:
-    """RSS 2.0 or Atom to posts. Bad XML gives no posts."""
+    """RSS 2.0 or Atom to posts. Broken XML is read loosely; not a feed: no posts."""
     try:
         root = ET.fromstring(xml)
     except ET.ParseError:
-        return []
+        return _loose(xml, feed)
     atom = "{http://www.w3.org/2005/Atom}"
     items = root.findall("./channel/item") or root.findall(f"{atom}entry")
     posts = []
