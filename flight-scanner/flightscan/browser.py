@@ -117,6 +117,46 @@ class Browser:
         return info
 
 
+def _fields(tfs: str) -> str:
+    """A protobuf, printed as {field: value} for the probe log."""
+    import base64
+    b = base64.urlsafe_b64decode(tfs + "=" * (-len(tfs) % 4))
+
+    def varint(i):
+        v = sh = 0
+        while True:
+            c = b[i]
+            i += 1
+            v |= (c & 0x7F) << sh
+            sh += 7
+            if not c & 0x80:
+                return v, i
+
+    def walk(i, end):
+        parts = []
+        while i < end:
+            key, i = varint(i)
+            f, w = key >> 3, key & 7
+            if w == 0:
+                v, i = varint(i)
+                parts.append(f"{f}:{v}")
+            elif w == 2:
+                n, i = varint(i)
+                sub = b[i:i + n]
+                text = sub.decode("utf-8", "replace")
+                parts.append(f"{f}:{text!r}" if text.isprintable() and n < 20
+                             else f"{f}:{{{walk(i, i + n)}}}")
+                i += n
+            else:
+                parts.append(f"{f}:wire{w}")
+                break
+        return " ".join(parts)
+    try:
+        return walk(0, len(b))
+    except Exception as e:  # noqa: BLE001
+        return f"(unreadable: {e})"
+
+
 def probe(days_ahead: int = 45) -> int:
     """python -m flightscan probe --browser: can a real Chrome read Google here?"""
     from datetime import date, timedelta
@@ -128,18 +168,27 @@ def probe(days_ahead: int = 45) -> int:
     print(f"Browser probe: {dep} → {ret}")
     b = Browser()
     try:
-        for dest, kw in (("NRT", {}), ("TPE", {"adults": 2, "children": 2, "max_stops": 0}),
-                         ("ICN", {"max_stops": 0})):
-            url = google_url(google_tfs([(dep.isoformat(), "KUL", dest), (ret.isoformat(), dest, "KUL")], **kw))
+        from urllib.parse import quote
+        tries = [(f"q= KUL-NRT", "https://www.google.com/travel/flights?hl=en&curr=MYR&q="
+                  + quote(f"Flights to NRT from KUL on {dep} through {ret}")),
+                 (f"q= KUL-TPE nonstop", "https://www.google.com/travel/flights?hl=en&curr=MYR&q="
+                  + quote(f"Nonstop flights to TPE from KUL on {dep} through {ret}")),
+                 ("tfs KUL-NRT", google_url(google_tfs([(dep.isoformat(), "KUL", "NRT"),
+                                                        (ret.isoformat(), "NRT", "KUL")])))]
+        for dest, url in tries:
+            kw = ""
             try:
                 r = b.search(url)
             except Exception as e:  # noqa: BLE001
-                print(f"- KUL-{dest}: {type(e).__name__}: {str(e)[:150]}")
+                print(f"- {dest}: {type(e).__name__}: {str(e)[:150]}")
                 continue
             rpc = r["rpc_flights"]
             pagef = r["page_flights"]
-            print(f"- KUL-{dest} {kw or ''}: {r['seconds']}s · title {r.get('title', '')[:50]!r}")
-            print(f"    final url {r.get('final_url', '')[:110]}")
+            print(f"- {dest}: {r['seconds']}s · title {r.get('title', '')[:50]!r}")
+            print(f"    final url {r.get('final_url', '')[:400]}")
+            m = re.search(r"tfs=([A-Za-z0-9_-]+)", r.get("final_url", ""))
+            if m:
+                print("    Google's own tfs fields: " + _fields(m.group(1)))
             print(f"    calls: {', '.join(r.get('calls', [])) or 'none'}")
             print(f"    from GetShoppingResults: {len(rpc)} flights"
                   + (f", cheapest {min(f.price for f in rpc)}, direct {sum(len(f.flights) == 1 for f in rpc)}"
