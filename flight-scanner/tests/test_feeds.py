@@ -263,7 +263,7 @@ def test_deal_posts_need_a_promotion_level_price():
     assert kind("Kuala Lumpur to Tokyo, Japan for only $199 USD roundtrip")[0] == "deal"      # S$269
     assert kind("Kuala Lumpur to Tokyo, Japan for only $450 USD roundtrip")[0] is None        # S$608
     assert kind("ERROR FARE: Kuala Lumpur to Tokyo for $450 USD roundtrip")[0] == "deal"      # a bug: always
-    assert kind("Singapore to Taipei, Taiwan: sale fares this week roundtrip")[0] == "deal"   # no price: send
+    assert kind("Singapore to Taipei, Taiwan: sale fares this week roundtrip")[0] is None     # no price: an advert
 
 
 def test_channel_that_never_names_its_start_city():
@@ -281,3 +281,20 @@ def test_business_class_price_below_the_title():
     k, p = kind("Bangkok → Melbourne Business Class Flight Deal", "Return flights from €899 with Thai", "EUR")
     assert k == "premium" and round(p.price_sgd) == round(899 * 1.45)
     assert kind("Beijing → Madrid Business Class Flight Deal", "from €899")[0] is None    # far from home
+
+
+def test_telegram_adverts_and_multi_city_sales():
+    def tg(title):
+        p = feeds.Post("SGAP", title, "https://t.me/x/1", NOW, currency="SGD", origin="Singapore")
+        return feeds.classify(p, CFG), p
+    # seen live: adverts without a fare
+    assert tg("Visit Japan Rail Cafe’s 10th Anniversary Celebration 🗻 · ✔️ Explore Japanese-inspired merchandise")[0] is None
+    assert tg("Trinity Airways: Korea Fares up to 12% off 🇰🇷 · ✔️ Plan your next holiday with up to 12% off")[0] is None
+    # the S$188 is for South-East Asia, not Tokyo
+    sq = ("🛫💙 SINGAPORE AIRLINES: 36 CITIES ON SALE FROM SGD 188! · 🌴 SE Asia: Bangkok, Bali from SGD 188 · "
+          "🏮 North Asia: Tokyo, Osaka, Seoul from SGD 498")
+    assert tg(sq)[0] is None
+    k, p = tg(sq.replace("SGD 498", "SGD 348"))           # Tokyo at S$348: under 80% of S$530
+    assert k == "deal" and p.price_sgd == 348
+    k, p = tg("🔥 Scoot sale · 🇯🇵 Tokyo · 💰 From SGD 287 return")   # city and price on separate lines
+    assert k == "deal" and p.price_sgd == 287

@@ -182,9 +182,9 @@ def parse_telegram(html: str, feed: str) -> list[Post]:
         lines = [ln for ln in lines if ln]
         if not lines:
             continue
-        title = " · ".join(lines)          # a post often spreads one deal over several lines
+        title = " · ".join(lines)[:600]    # a post often spreads one deal over several lines
         t = re.search(r'<time[^>]*datetime="([^"]+)"', chunk)
-        posts.append(Post(feed, title[:200], f"https://t.me/{m.group(1)}",
+        posts.append(Post(feed, title, f"https://t.me/{m.group(1)}",
                           _date(t.group(1)) if t else None, " ".join(lines)[:300]))
     return posts
 
@@ -280,12 +280,29 @@ def price_sgd(text: str, default: str = "USD") -> float | None:
     return best
 
 
+def _deal_line(post: Post, cfg: dict) -> float | None:
+    """The price of a sale on your own route at promotion level, or None.
+
+    A Telegram post lists several cities, one per line ("🏮 North Asia: Tokyo,
+    Seoul from SGD 3xx"), so each line (and each pair of lines, for "🇯🇵 Tokyo"
+    then "💰 From SGD 287") is read on its own: the price must sit with the
+    city. A post without any price is an advert, not a fare."""
+    parts = post.title.split(" · ")
+    candidates = parts + [f"{a} {b}" for a, b in zip(parts, parts[1:])] if len(parts) > 1 else parts
+    for text in candidates:
+        sub = Post(post.feed, text, post.link, post.published, currency=post.currency, origin=post.origin)
+        sub.price_sgd = price_sgd(text, post.currency or "USD")
+        if sub.price_sgd is not None and matches(sub, cfg) and _promo_price(sub, cfg):
+            return sub.price_sgd
+    return None
+
+
 def _promo_price(post: Post, cfg: dict) -> bool:
     """A sale post on your own route: worth a message only at promotion level,
     at least `bug_alerts.deal_max_ratio` (0.8) of the usual price for that
-    city (`baseline_guess.per_person`). No price in the title: send it."""
+    city (`baseline_guess.per_person`)."""
     if post.price_sgd is None:
-        return True
+        return False
     guess = (cfg.get("baseline_guess") or {}).get("per_person") or {}
     _, right = _split(AIRLINE_NAMES.sub("", _route(post, cfg)))
     usual = [guess[d["code"]] for d in cfg.get("destinations", []) if d.get("code") in guess
@@ -294,7 +311,7 @@ def _promo_price(post: Post, cfg: dict) -> bool:
         usual = [guess[d["code"]] for d in cfg.get("destinations", []) if d.get("code") in guess
                  and _has(right, [d.get("country", "")] + (["South Korea"] if d.get("country") == "Korea" else []))]
     if not usual:
-        return True
+        return False
     ratio = (cfg.get("bug_alerts") or {}).get("deal_max_ratio", 0.8)
     return post.price_sgd <= ratio * min(usual)
 
@@ -316,10 +333,15 @@ def classify(post: Post, cfg: dict) -> str | None:
     # "mistake fares" in passing all the time.
     post.mistake = bool(MISTAKE_WORDS.search(title)
                         or (post.price_sgd and MISTAKE_WORDS.search(post.summary[:300])))
-    if not post.premium and matches(post, cfg):
-        if post.mistake or _promo_price(post, cfg):
+    if not post.premium:
+        price = _deal_line(post, cfg)
+        if price is not None:
+            post.price_sgd = price
             return "deal"
-        return None
+        if post.mistake and matches(post, cfg):
+            return "deal"
+        if matches(post, cfg):
+            return None             # your route, but not at a promotion-level price
     if opts.get("enabled", True) is False or NOT_A_DEAL.search(title):
         return None
     origins, dests = _words(cfg)
