@@ -1,16 +1,23 @@
-"""Watch deal sites for mistake fares and flash sales.
+"""Watch deal sites for mistake ("bug") fares and flash sales.
 
-Sites such as Secret Flying post mistake fares within minutes of finding them,
-often before any price cache sees them. They publish RSS feeds. Each run reads
-those feeds and alerts on posts that:
+People, not price APIs, find most bug fares: an airline files a wrong fare, or
+an online travel agency (Expedia Japan in yen, say) prices a fare wrongly.
+Deal sites and blogs post them within minutes, long before any price cache
+sees them, and an agency-only bug never shows on Google Flights at all. So
+each run reads their feeds and alerts on three kinds of post:
 
-* leave from one of your origins (Kuala Lumpur or Singapore),
-* go to one of your countries or cities (Japan, Korea, Taiwan, Australia, Tokyo, ...),
-* are recent (posted within `max_age_days`), and
-* were not alerted before (remembered in the price history for 30 days).
+* **deal**: a fare from one of your origins (Kuala Lumpur or Singapore) to one
+  of your countries or cities, return (the original rule);
+* **bug**: a post that calls itself an error, mistake, glitch or bug fare and
+  leaves from your origins or a nearby city (Bangkok, Jakarta, Penang ...),
+  to anywhere, one-way included;
+* **premium**: business, first or premium economy that is a bug, or priced
+  under `bug_alerts.premium_max_sgd`, starting anywhere in Asia-Pacific
+  (Tokyo, Sydney, "South-East Asia" ...): worth a positioning flight.
 
-A post that says "error fare" or "mistake fare" is marked as one. Feed posts
-are not filtered by weather or leave: check the dates yourself.
+Posts are recent (`max_age_days`), not alerted before (remembered 30 days),
+and not news about old bugs ("Qantas won't honour ..."). They are not filtered
+by weather or leave: check the dates yourself.
 """
 
 from __future__ import annotations
@@ -25,7 +32,35 @@ DEFAULT_FEEDS = [
     {"name": "Secret Flying", "url": "https://www.secretflying.com/feed/"},
     {"name": "Fly4free", "url": "https://www.fly4free.com/feed/"},
 ]
-MISTAKE_WORDS = re.compile(r"\b(error|mistake|glitch)\s+fares?\b|\bprice\s+glitch\b", re.I)
+MISTAKE_WORDS = re.compile(
+    r"\b(?:error|mistake|glitch|bug|bugged)\s+(?:fares?|tickets?|prices?|pricing)\b"
+    r"|\b(?:price|pricing|fare)\s+(?:glitch|error|bug|mistake)\b|\bbugs?\b(?=.*\b(?:class|fare|flight|cabin)s?\b)"
+    r"|bugs?\s*(?:商务舱|商務艙|头等舱|頭等艙|经济舱|機票|机票)"
+    r"|bug票|错价|錯價|错误票价|错误价格|ミス運賃|エラー運賃", re.I)
+PREMIUM_WORDS = re.compile(
+    r"\b(?:business|first)[- ]class\b|\bbusiness\s+(?:fares?|seats?|cabin|flex|saver)\b"
+    r"|\blie[- ]?flat\b|\bpremium\s+economy\b|\bsuites\s+class\b"
+    r"|商务舱|頭等艙|头等舱|商務艙|豪华经济舱|ビジネスクラス|ファーストクラス", re.I)
+# News about a bug, not a bug you can still buy.
+NOT_A_DEAL = re.compile(
+    r"\b(?:honou?r(?:s|ed|ing)?|won'?t|refus\w*|cancel(?:s|led|ling|lation)?|lawsuit|sued|"
+    r"guide|review|explained|history)\b|^(?:how|why|what|when|should)\b|\?\s*$", re.I)
+ASIA_PACIFIC = ["Asia", "South-East Asia", "Southeast Asia", "SE Asia", "ASEAN", "Asia-Pacific",
+                "Malaysia", "Singapore", "Australia", "Japan", "Korea", "Taiwan", "Hong Kong",
+                "Thailand", "Indonesia", "Vietnam", "Philippines", "Bangkok", "Jakarta", "Bali",
+                "Phuket", "Manila", "Hanoi", "Ho Chi Minh", "Penang"]
+NEARBY = ["Penang", "Johor", "Langkawi", "Kota Kinabalu", "Kuching", "Bangkok", "Phuket",
+          "Jakarta", "Bali", "Denpasar", "Batam", "Ho Chi Minh", "Hanoi", "Manila",
+          "South-East Asia", "Southeast Asia", "SE Asia", "Malaysia", "Singapore"]
+# Rough value of one unit in S$, to compare prices from different sites.
+SGD_PER = {"SGD": 1.0, "USD": 1.35, "EUR": 1.45, "GBP": 1.7, "AUD": 0.88, "MYR": 0.30,
+           "JPY": 0.0090, "NZD": 0.80, "CAD": 0.97, "HKD": 0.17, "TWD": 0.042, "KRW": 0.00098,
+           "THB": 0.038, "CNY": 0.19, "PLN": 0.34}
+_SYM = [("S$", "SGD"), ("SG$", "SGD"), ("US$", "USD"), ("A$", "AUD"), ("AU$", "AUD"),
+        ("NZ$", "NZD"), ("C$", "CAD"), ("CA$", "CAD"), ("HK$", "HKD"), ("NT$", "TWD"),
+        ("RM", "MYR"), ("€", "EUR"), ("£", "GBP"), ("¥", "JPY"), ("₩", "KRW"), ("฿", "THB"),
+        ("$", "")]
+_CODES = "|".join(SGD_PER)
 KEEP_DAYS = 30
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"
 
@@ -38,6 +73,10 @@ class Post:
     published: datetime | None
     summary: str = ""
     mistake: bool = False
+    kind: str = "deal"            # deal | bug | premium
+    premium: bool = False
+    price_sgd: float | None = None
+    currency: str = ""            # the feed's own currency for a bare "$"
 
 
 def _text(el, *names) -> str:
@@ -144,6 +183,69 @@ def matches(post: Post, cfg: dict) -> bool:
     return _has(left, origins) and _has(right, dests)
 
 
+def price_sgd(text: str, default: str = "USD") -> float | None:
+    """Lowest price named in a deal title, in S$ (rough rates). "$" alone is
+    the feed's own currency (`currency:` in its config), else US$."""
+    found = []
+    num = r"(\d{1,3}(?:[,.]\d{3})+|\d+)(?:\.\d{1,2})?"
+    for m in re.finditer(rf"(?<![A-Za-z])({_CODES})\s?{num}|{num}\s?({_CODES})\b", text):
+        code, n = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+        found.append((code.upper(), n))
+    for sym, code in _SYM:
+        for m in re.finditer(rf"(?<![A-Za-z$]){re.escape(sym)}\s?{num}(?:\s?({_CODES})\b)?", text):
+            found.append(((m.group(2) or code or default).upper(), m.group(1)))
+    best = None
+    for code, n in found:
+        if code not in SGD_PER:
+            continue
+        value = float(re.sub(r"[,.]", "", n)) * SGD_PER[code]
+        if value >= 20 and (best is None or value < best):      # skip "2 bags", "$5 off"
+            best = value
+    return best
+
+
+def _sides(title: str) -> tuple[str, str]:
+    """'From' part and 'to' part of a title ('X to Y for ...')."""
+    parts = re.split(r"\s+(?:to|–|-|→|->)\s+", title, maxsplit=1)
+    if len(parts) != 2:
+        return title, ""
+    return parts[0], re.split(r"\s+for\s+", parts[1], maxsplit=1)[0]
+
+
+def classify(post: Post, cfg: dict) -> str | None:
+    """deal, bug, premium or None (not for you). Sets post.mistake/premium/price_sgd."""
+    opts = cfg.get("bug_alerts") or {}
+    title = post.title
+    text = f"{title} {post.summary[:300]}"
+    post.mistake = bool(MISTAKE_WORDS.search(title) or MISTAKE_WORDS.search(post.summary[:300]))
+    post.premium = bool(PREMIUM_WORDS.search(title))
+    # "82,100 Points + $378" is an award seat paid in points, not a S$378 fare.
+    award = re.search(r"\d[\d,]*\s*k?\s*(?:points|pts|miles|avios)\b|\b(?:points|miles|avios)\s*\+"
+                      r"|\baward\b|\bredemption\b|Spontaneous Escapes", title, re.I)
+    post.price_sgd = None if award else price_sgd(title, post.currency or "USD")
+    if not post.premium and matches(post, cfg):
+        return "deal"
+    if opts.get("enabled", True) is False or NOT_A_DEAL.search(title):
+        return None
+    origins, dests = _words(cfg)
+    left, right = _sides(title)
+    one_way = bool(re.search(r"one[- ]way|单程", title, re.I))
+    if post.premium:
+        cap = opts.get("premium_max_sgd_oneway" if one_way else "premium_max_sgd",
+                       900 if one_way else 1500)
+        cheap = post.price_sgd is not None and post.price_sgd <= cap
+        where = left if right else text
+        if (post.mistake or cheap) and _has(where, origins + dests + ASIA_PACIFIC
+                                            + list(opts.get("nearby", []))):
+            return "premium"
+        return None
+    if post.mistake:
+        where = left if right else text
+        if _has(where, origins + list(opts.get("nearby", NEARBY))):
+            return "bug"
+    return None
+
+
 def _fetch(url: str, timeout: float = 15) -> str:
     import requests
     r = requests.get(url, timeout=timeout, headers={"User-Agent": UA,
@@ -186,27 +288,49 @@ def check(hist: dict, cfg: dict, now: datetime | None = None, fetch=None) -> lis
             if p.published is None and first:
                 seen[p.link] = now.isoformat(timespec="minutes")
                 continue
-            if not matches(p, cfg):
+            p.currency = f.get("currency", "")
+            kind = classify(p, cfg)
+            if kind is None:
                 continue
-            p.mistake = bool(MISTAKE_WORDS.search(p.title))
+            p.kind = kind
             seen[p.link] = now.isoformat(timespec="minutes")
             new.append(p)
-    return new
+    # A burst (a new feed, a sale week) must not flood Telegram: bugs first.
+    new.sort(key=lambda p: (not p.mistake, p.kind == "deal"))
+    cap = int(opts.get("max_per_run", 6))
+    if len(new) > cap:
+        print(f"  deal feeds: {len(new)} posts for you, sending the first {cap}")
+    return new[:cap]
 
 
 def format_post(p: Post) -> str:
-    head = "🚨 Mistake fare spotted" if p.mistake else "📣 Deal site"
+    from . import currency as cur
+    if p.kind == "premium":
+        head = ("🐞💺 Business-class BUG fare" if p.mistake else "💺 Cheap business class")
+    elif p.mistake:
+        head = "🚨 Mistake fare spotted"
+    else:
+        head = "📣 Deal site"
     lines = [f"{head} ({p.feed})" + (" — act within hours" if p.mistake else ""),
              f"✈️ {p.title}"]
+    if p.price_sgd and p.kind != "deal":
+        shown = cur.from_myr(p.price_sgd * cur.MYR_PER_UNIT["SGD"])     # S$ -> your currency
+        lines.append(f"💰 about {cur.fmt(shown)} as posted (rough conversion)")
     if p.published:
         lines.append(f"🕒 Posted {p.published.astimezone(timezone(timedelta(hours=8))):%a %d %b %H:%M} "
                      "(SG/MY time)")
     if p.summary:
         lines.append(p.summary[:200] + ("…" if len(p.summary) > 200 else ""))
-    lines.append("Not checked by the scanner: see if the dates give you 7+ weekdays and good weather.")
-    if p.mistake:
-        lines.append("Book on the airline's own site if it shows the same price, pay by credit card, "
-                     "and don't book hotels or other non-refundable things until the ticket is issued: "
-                     "airlines sometimes cancel mistake fares.")
+    if p.kind == "deal":
+        lines.append("Not checked by the scanner: see if the dates give you 7+ weekdays and good weather.")
+    else:
+        lines.append("Not checked by the scanner. It may be one-way or start in another city: "
+                     "add the cost of getting there, and check the dates fit your leave.")
+    if p.mistake or p.kind == "premium":
+        lines.append("Bug fares: book exactly as the post says (some only work on one country's "
+                     "site, in its currency), pay by credit card, and choose a refundable fare if "
+                     "offered. Buy nothing non-refundable (flights to get there, hotels) until the "
+                     "ticket number is issued and a few weeks have passed: airlines and agencies "
+                     "often cancel bug fares.")
     lines.append(p.link)
     return "\n".join(lines)

@@ -294,6 +294,27 @@ sale_calendar:
 deal_feeds:
   enabled: true
   max_age_days: 3
+  # Where bug fares get posted first. `currency` is what a bare "$" means there.
   feeds:
-    - {name: Secret Flying, url: "https://www.secretflying.com/feed/"}
+    - {name: Secret Flying, url: "https://www.secretflying.com/feed/"}       # error fares, worldwide
     - {name: Fly4free, url: "https://www.fly4free.com/feed/"}
+    - {name: The MileLion, url: "https://milelion.com/feed/", currency: SGD}  # Singapore: SQ/MH/business deals
+    - {name: Mainly Miles, url: "https://mainlymiles.com/feed/", currency: SGD}
+    - {name: One Mile at a Time, url: "https://onemileatatime.com/feed/"}     # premium-cabin mistake fares
+    - {name: View from the Wing, url: "https://viewfromthewing.com/feed/"}
+    - {name: Travel-Dealz, url: "https://travel-dealz.com/feed/", currency: EUR}   # business class from Asia
+    - {name: OzBargain travel, url: "https://www.ozbargain.com.au/cat/travel/feed", currency: AUD}  # Qantas bugs
+
+# Bug (mistake) fares and cheap business class from the feeds above, beyond
+# your own KUL/SIN routes (see flightscan/feeds.py):
+#   * economy: a post that says error / mistake / glitch / bug fare, leaving
+#     KUL, SIN or a nearby city, to anywhere, one-way too;
+#   * business / first / premium economy: a bug, or under these prices (S$, per
+#     person), starting anywhere in Asia-Pacific (Tokyo, Sydney, Bangkok ...).
+bug_alerts:
+  enabled: true
+  premium_max_sgd: 1500          # return
+  premium_max_sgd_oneway: 900
+  nearby: [Penang, Johor, Langkawi, Kota Kinabalu, Kuching, Bangkok, Phuket, Jakarta, Bali,
+           Denpasar, Batam, Ho Chi Minh, Hanoi, Manila, South-East Asia, Southeast Asia,
+           SE Asia, Malaysia, Singapore]

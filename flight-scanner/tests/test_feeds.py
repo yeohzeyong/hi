@@ -96,3 +96,68 @@ def test_web_page_fallback_records_first_then_alerts_new():
                                    'Osaka, Japan for only $120 roundtrip</a>')
     got = feeds.check(hist, cfg, now=NOW, fetch=lambda u: page2)
     assert [p.title[:10] for p in got] == ["ERROR FARE"] and got[0].mistake
+
+
+def kind(title, summary="", currency=""):
+    p = feeds.Post("t", title, "https://x", NOW, summary)
+    p.currency = currency
+    return feeds.classify(p, CFG), p
+
+
+def test_business_class_bugs_from_anywhere_in_asia_pacific():
+    yes = [
+        # the Expedia Japan bug from 飞常好玩 Play n Fly (Tokyo start, one-way, yen)
+        "【Bugs商务舱】Qantas business class Tokyo to London via Melbourne for ¥29,810 one-way",
+        "⚠️ ERROR FARE ⚠️ Business Class from South-East Asia to European cities from only $507 USD one-way (lie-flat seats)",
+        "Malaysia Airlines business class Kuala Lumpur to Sydney for RM2,900 roundtrip",
+        "Bangkok to Toronto business class for $770 USD roundtrip",
+        "Singapore to Tokyo in business class from S$1,280 return",
+    ]
+    for t in yes:
+        k, p = kind(t)
+        assert k == "premium", t
+        assert p.premium
+    k, p = kind(yes[0])
+    assert p.mistake and 200 < p.price_sgd < 300         # ¥29,810 ≈ S$268
+    no = [
+        "Los Angeles to Tokyo business class for $1,850 USD roundtrip",     # starts in the US
+        "Singapore to London business class from S$4,200 return",          # not cheap, not a bug
+        "Qantas won't honour first class mistake fares",                   # news, not a deal
+        "How to find business class error fares?",
+        "Review: Singapore Airlines A350 business class",
+        # seen live on OzBargain: an award seat (points + taxes), not a cash fare
+        "Qantas Points Planes: eg SYD One-Way to Tokyo Business Class fr 82100 Points + $378",
+    ]
+    for t in no:
+        assert kind(t)[0] is None, t
+
+
+def test_economy_bug_fares_leaving_near_home_to_anywhere():
+    assert kind("⚠️ ERROR FARE ⚠️ Kuala Lumpur to Paris, France for only $180 USD roundtrip")[0] == "bug"
+    assert kind("Penang to Melbourne for $95 one-way: pricing error on Jetstar")[0] == "bug"
+    assert kind("Singapore to Zurich for $210", "Looks like a mistake fare, book fast")[0] == "bug"
+    assert kind("Kuala Lumpur to Paris, France for only $480 USD roundtrip")[0] is None   # just a fare
+    assert kind("ERROR FARE: Chicago to Rome for $199")[0] is None                       # far from home
+    # your own routes are still plain deals (and marked as mistakes when they say so)
+    k, p = kind("ERROR FARE: Singapore to Seoul, South Korea for only $99 roundtrip")
+    assert k == "deal" and p.mistake
+
+
+def test_prices_in_many_currencies():
+    assert round(feeds.price_sgd("from only $507 USD one-way")) == round(507 * 1.35)
+    assert round(feeds.price_sgd("for RM770")) == round(770 * 0.30)
+    assert round(feeds.price_sgd("A$999 return")) == round(999 * 0.88)
+    assert round(feeds.price_sgd("from €1,199 return")) == round(1199 * 1.45)
+    assert round(feeds.price_sgd("Business for $1,299", "SGD")) == 1299         # feed's own "$"
+    assert feeds.price_sgd("Business class with 2 bags") is None
+    assert round(feeds.price_sgd("from $1,299 or $899 one-way")) == round(899 * 1.35)   # lowest
+
+
+def test_bug_alert_message_and_switch():
+    xml = rss(("⚠️ ERROR FARE ⚠️ Business Class from Kuala Lumpur to Europe from only $507 USD one-way", FRESH))
+    got = feeds.check({}, CFG, now=NOW, fetch=lambda url: xml)
+    assert got and got[0].kind == "premium"
+    msg = feeds.format_post(got[0])
+    assert "Business-class BUG fare" in msg and "S$684" in msg and "ticket number" in msg
+    off = dict(CFG, bug_alerts={"enabled": False})
+    assert feeds.check({}, off, now=NOW, fetch=lambda url: xml) == []

@@ -20,7 +20,7 @@ Melbourne, Brisbane, Perth, Gold Coast and Adelaide.
 | Cheapest first. Trips within S$15 of each other: both weekends first, then a public holiday inside, then dates clear of Malaysian school and public holidays, then better weather | `weights.mode: price`, `weights.prefer_within` |
 | Malaysian school holidays (Group B: KL, Selangor) 🏫 and Malaysian public holidays 🇲🇾 are marked: flights from KL are busier and dearer then. They don't change the leave count (that uses Singapore's public holidays) | `peaks` (`kind: school`), `malaysia_public_holidays` |
 | Patient: alert only on promotion-level prices and mistake fares, never on merely cheap ones | `alerts.only_best` |
-| Deal sites (Secret Flying, Fly4free) are read every run for mistake fares from KUL/SIN | `deal_feeds` |
+| Deal sites and blogs are read every run for mistake fares from KUL/SIN, bug fares from nearby, and cheap or bugged business class in Asia-Pacific | `deal_feeds`, `bug_alerts` |
 
 With 7 weekdays and 7 days of leave, typical trips are:
 * **Sat → Tue 11 days later**, or **Thu → Sun**: both weekends, 7 days of leave;
@@ -147,11 +147,13 @@ merely cheap (BUY, BUY SOON). It messages only on:
      scan**, 40%+ under the median of the other dates in that month seen in
      the same scan (the fare cache returns a whole month, so a lone S$120
      fare among S$300 ones stands out at once);
-   * **deal-site posts**: Secret Flying and Fly4free post mistake fares and
-     flash sales within minutes. Posts from Kuala Lumpur or Singapore to your
-     cities or countries, from the last 3 days, return tickets only, are
-     forwarded once each.
-     These are not checked for weather or leave, so check the dates.
+   * **deal-site posts**: mistake fares and flash sales on deal sites, posted
+     within minutes. Posts from Kuala Lumpur or Singapore to your cities or
+     countries, from the last 3 days, return tickets only, are forwarded once
+     each. Not checked for weather or leave, so check the dates.
+   * **bug fares beyond your routes** (see [Bug fares](#bug-fares-mistake-fares)):
+     economy bugs from KUL/SIN or nearby to anywhere, and cheap or bugged
+     business class starting anywhere in Asia-Pacific.
 3. **Steal prices**, from the very first scan: a fixed price per country
    (`alerts.steal_price_per_person`: Japan S$280, Korea S$250, Taiwan S$170,
    Australia S$320, per person, return, direct).
@@ -229,6 +231,57 @@ route-months, at most 3 a day, and reuses each answer for 7 days. Then:
   still alerts).
 
 The report's baseline table has a "Google says" column.
+
+## Bug fares (mistake fares)
+
+A bug fare is a price nobody meant to sell. Either an airline filed a wrong fare, or an
+online travel agency priced one wrongly. One example is Qantas business class from Tokyo
+to London via Melbourne for ¥29,810 (about RM770), sold only on Expedia Japan in yen.
+Price APIs and Google Flights rarely see these. Google shows the airline's real price, and
+an agency-only bug never reaches it. People find them and post them, so each run reads
+the sites where they appear first:
+
+| Site | Good for |
+|---|---|
+| Secret Flying | worldwide error fares, often "Business Class from South-East Asia ..." |
+| Fly4free | error fares and sales |
+| The MileLion, Mainly Miles | Singapore: SQ / MH / Scoot deals, business-class sales from SIN and KUL |
+| One Mile at a Time, View from the Wing | premium-cabin mistake fares, worldwide |
+| Travel-Dealz | business class deals, many starting in Asia |
+| OzBargain (travel) | Qantas / Jetstar / Virgin bugs, posted by Australians within minutes |
+
+Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
+
+* **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Australia), return.
+* **🚨 bug**: the post says error, mistake, glitch, pricing error or bug fare, and
+  starts from KUL, SIN or a nearby city (Penang, Bangkok, Jakarta, Bali ...). It
+  can go anywhere, one-way included.
+* **🐞💺 business-class bug / cheap business class**: business, first or premium
+  economy that is a bug, or under S$1,500 return / S$900 one-way per person. It can
+  start anywhere in Asia-Pacific, Tokyo or Sydney included, so it can be worth a
+  cheap flight to get to the start.
+
+News about bugs ("... won't honour ...", "How to find ...", reviews) is skipped.
+At most 6 posts are sent per run, bugs first.
+
+**Before you book a bug fare:**
+
+1. Book exactly as the post says. Some only work on one country's site, in its
+   currency (Expedia **.co.jp in yen**, say).
+2. Pay by credit card. Choose a refundable fare if there is one.
+3. Buy nothing non-refundable (a flight to get to the start, hotels) until the ticket
+   number is issued. Wait a few weeks after that if you can. Airlines and agencies cancel
+   many bug fares. Qantas did not honour an earlier Expedia bug, and in 2024 it offered
+   business or a refund instead of the first class it had sold.
+
+**Not automated (do these yourself):**
+
+* Facebook pages such as **飞常好玩 Play n Fly**: Facebook can't be read by a bot,
+  so turn on notifications for the page.
+* **FlyerTalk** "Premium Fare Deals" and **飞客茶馆 (Flyertea)**: forums where bugs
+  often appear first, but they block bots.
+* Paid services (Going Elite, Thrifty Traveler Premium, Jack's Flight Club
+  Premium) send business-class bug alerts too, mostly for US/UK departures.
 
 ## Use it with these (free) tools
 
@@ -414,6 +467,7 @@ What arrives on Telegram:
 | `alerts.only_best` | true: only promotion-level prices and mistake fares (default) |
 | `alerts.error_fare`, `snapshot_min_fares` | how far under normal counts as a mistake fare (40%) |
 | `deal_feeds` | the deal sites read every run, and how recent a post must be |
+| `bug_alerts` | bug fares beyond your routes: nearby cities, business-class price caps |
 | `google.departure_hours` | e.g. `[7, 22]` to skip red-eye flights with kids |
 | `google.max_requests_per_run`, `time_budget_minutes`, `recheck_share` | how many searches a run makes, its time limit, and how many go to re-checking the best dates |
 | `google.dates_per_route_month` | new dates tried per city-month when the budget allows |
