@@ -282,7 +282,9 @@ def test_channel_that_never_names_its_start_city():
 def test_business_class_price_below_the_title():
     k, p = kind("Bangkok → Melbourne Business Class Flight Deal", "Return flights from €899 with Thai", "EUR")
     assert k == "premium" and round(p.price_sgd) == round(899 * 1.45)
-    assert kind("Beijing → Madrid Business Class Flight Deal", "from €899")[0] is None    # far from home
+    assert kind("Chicago → Madrid Business Class Flight Deal", "from €899")[0] is None    # far from home
+    # Beijing is one of your cities: business class onwards from there counts
+    assert kind("Beijing → Madrid Business Class Flight Deal", "from €899", "EUR")[0] == "premium"
 
 
 def test_telegram_adverts_and_multi_city_sales():

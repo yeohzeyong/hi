@@ -341,8 +341,8 @@ def write_html(path, trips: list[Trip], cfg: dict, months: list[str], provider: 
                  if demo else "")
     body = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Flight scanner: Japan, Korea, Taiwan & Australia</title><style>{CSS}</style></head><body><main>
-<h1>Japan, Korea, Taiwan & Australia flight scanner</h1>
+<title>Flight scanner: Japan, Korea, Taiwan, Beijing & Australia</title><style>{CSS}</style></head><body><main>
+<h1>Japan, Korea, Taiwan, Beijing & Australia flight scanner</h1>
 <p class="sub">From Kuala Lumpur or Singapore · {who}
 · direct flights, comfortable months only{windows_txt} · built {date.today():%d %b %Y} · fares from {provider}</p>
 {demo_html}{kpis}

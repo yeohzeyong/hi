@@ -571,7 +571,7 @@ class GoogleFlightsProvider:
 
 # Rough round-trip economy level per adult, MYR, from KUL with a budget carrier
 _DEMO_BASE = {"TYO": 1500, "OSA": 1400, "SPK": 1750, "FUK": 1650,
-              "SEL": 1300, "PUS": 1500, "CJU": 1450, "TPE": 1050, "KHH": 1100,
+              "SEL": 1300, "PUS": 1500, "CJU": 1450, "TPE": 1050, "KHH": 1100, "BJS": 1250,
               "SYD": 1900, "MEL": 1900, "BNE": 1800, "PER": 1300, "OOL": 1700, "ADL": 2000}
 # Month price level (school holidays, festivals, sakura, autumn leaves)
 _DEMO_SEASON = {1: 0.95, 2: 0.9, 3: 1.05, 4: 1.2, 5: 0.95, 6: 1.0,
@@ -582,13 +582,14 @@ _DEMO_CARRIERS = {
 }
 _DEMO_FULL_BY_COUNTRY = {  # full-service airlines that fly each country
     "JP": ["JL", "NH"], "KR": ["KE", "OZ"], "TW": ["CI", "BR", "JX"], "AU": ["QF"],
+    "CN": ["CA", "CZ", "MU"],
 }
 _DEMO_COUNTRY = {"TYO": "JP", "OSA": "JP", "SPK": "JP", "FUK": "JP",
-                 "SEL": "KR", "PUS": "KR", "CJU": "KR", "TPE": "TW", "KHH": "TW",
+                 "SEL": "KR", "PUS": "KR", "CJU": "KR", "TPE": "TW", "KHH": "TW", "BJS": "CN",
                  "SYD": "AU", "MEL": "AU", "BNE": "AU", "PER": "AU", "OOL": "AU", "ADL": "AU"}
 _DEMO_DIRECT = {  # routes the demo pretends are flown non-stop
-    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH", "SYD", "MEL", "PER", "OOL"},
-    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH",
+    "KUL": {"TYO", "OSA", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH", "BJS", "SYD", "MEL", "PER", "OOL"},
+    "SIN": {"TYO", "OSA", "FUK", "SPK", "SEL", "PUS", "CJU", "TPE", "KHH", "BJS",
             "SYD", "MEL", "BNE", "PER", "OOL", "ADL"},
 }
 
@@ -656,7 +657,7 @@ class DemoProvider:
             full = [home] + _DEMO_FULL_BY_COUNTRY.get(_DEMO_COUNTRY.get(destination), carriers["full"])
             airline = carriers["budget"] if budget else rnd.choice(full)
             hours = {"TYO": 7, "OSA": 6.5, "SPK": 8, "FUK": 6, "SEL": 6.5,
-                     "PUS": 6, "CJU": 6, "TPE": 4.5, "KHH": 4, "SYD": 8, "MEL": 8,
+                     "PUS": 6, "CJU": 6, "TPE": 4.5, "KHH": 4, "BJS": 6.5, "SYD": 8, "MEL": 8,
                      "BNE": 7.5, "PER": 5, "OOL": 7.5, "ADL": 7}.get(destination, 7)
             dur = int((hours * 2 + stops * 2 * 3.5) * 60)
             # budget long-haul flights from KUL often leave around midnight

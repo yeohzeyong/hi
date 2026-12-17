@@ -38,6 +38,9 @@ destinations:
   - {code: CJU, name: Jeju,    country: Korea, climate: jeju,    airports: [CJU]}
   - {code: TPE, name: Taipei,  country: Taiwan, climate: taipei, airports: [TPE]}
   - {code: KHH, name: Kaohsiung, country: Taiwan, climate: kaohsiung, airports: [KHH]}
+  # Beijing: Daxing (PKX) as well as Capital (PEK); AirAsia X flies KUL-PKX.
+  # Comfortable in late Apr-May and Sep-Oct; July is hot and stormy, winter freezing.
+  - {code: BJS, name: Beijing, country: China, climate: beijing, airports: [PEK, PKX]}
   # Australia: comfortable in autumn (Mar-May) and spring (Sep-Nov); the
   # Queensland coast in winter (Jun-Aug). Summer is too hot for most cities.
   - {code: SYD, name: Sydney,     country: Australia, climate: sydney,    airports: [SYD]}
@@ -159,6 +162,7 @@ ground_costs:
   CJU: {hotel_per_night: 120, daily_per_person: 55}   # includes a rental car share
   TPE: {hotel_per_night: 115, daily_per_person: 40}
   KHH: {hotel_per_night: 85, daily_per_person: 35}
+  BJS: {hotel_per_night: 130, daily_per_person: 45}
   SYD: {hotel_per_night: 260, daily_per_person: 90}
   MEL: {hotel_per_night: 230, daily_per_person: 85}
   BNE: {hotel_per_night: 200, daily_per_person: 80}
@@ -214,16 +218,19 @@ peaks:
   - {name: "Malaysian year-end school holidays", start: 2026-12-05, end: 2026-12-31, penalty: 5,  where: all, kind: school}
   - {name: "New Year holidays",                 start: 2026-12-27, end: 2027-01-03, penalty: 12, where: all}
   - {name: "Chinese New Year / Seollal",        start: 2027-02-04, end: 2027-02-10, penalty: 15, where: all}
+  - {name: "China Spring Festival travel rush (chunyun)", start: 2027-01-22, end: 2027-02-20, penalty: 8, where: China}
   - {name: "Hari Raya Aidilfitri",              start: 2027-03-08, end: 2027-03-14, penalty: 10, where: all}
   - {name: "Malaysian school break (Mar)",      start: 2027-03-06, end: 2027-03-14, penalty: 3,  where: all, kind: school}
   - {name: "Japan cherry blossom rush",         start: 2027-03-25, end: 2027-04-07, penalty: 8,  where: Japan}
   - {name: "Taiwan Tomb Sweeping long weekend", start: 2027-04-02, end: 2027-04-05, penalty: 8,  where: Taiwan}
   - {name: "Japan Golden Week",                 start: 2027-04-29, end: 2027-05-05, penalty: 20, where: Japan}
+  - {name: "China Labour Day holiday",          start: 2027-05-01, end: 2027-05-05, penalty: 15, where: China}
   - {name: "Malaysian mid-year school holidays", start: 2027-05-22, end: 2027-06-06, penalty: 5,  where: all, kind: school}
   - {name: "Japan Obon",                        start: 2027-08-13, end: 2027-08-16, penalty: 15, where: Japan}
   - {name: "Malaysian school break (Aug–Sep)",  start: 2027-08-28, end: 2027-09-05, penalty: 3,  where: all, kind: school}
   - {name: "Korea Chuseok",                     start: 2027-09-14, end: 2027-09-16, penalty: 15, where: Korea}
   - {name: "China Golden Week (crowds and fares up across the region)", start: 2027-10-01, end: 2027-10-07, penalty: 10, where: all}
+  - {name: "Golden Week in China itself (the Great Wall and Forbidden City packed)", start: 2027-10-01, end: 2027-10-07, penalty: 15, where: China}
   - {name: "Taiwan National Day long weekend",  start: 2027-10-08, end: 2027-10-11, penalty: 8,  where: Taiwan}
   - {name: "Kyoto/Tokyo autumn-leaf weekends",  start: 2027-11-20, end: 2027-11-28, penalty: 5,  where: Japan}
   - {name: "Malaysian year-end school holidays", start: 2027-12-04, end: 2027-12-31, penalty: 5,  where: all, kind: school}
@@ -271,7 +278,7 @@ alerts:
 # history after a few days, or right away with `baseline --bootstrap`.
 baseline_guess:
   # typical return ticket per person, direct, until real prices are collected
-  per_person: {TYO: 530, OSA: 500, SPK: 620, FUK: 560, SEL: 470, PUS: 530, CJU: 500, TPE: 350, KHH: 350,
+  per_person: {TYO: 530, OSA: 500, SPK: 620, FUK: 560, SEL: 470, PUS: 530, CJU: 500, TPE: 350, KHH: 350, BJS: 450,
                SYD: 650, MEL: 650, BNE: 650, PER: 450, OOL: 600, ADL: 750}
 
 # How much dearer each month usually is (school holidays, blossoms, autumn).
