@@ -316,7 +316,7 @@ RETURN = re.compile(r"\breturn\b|round[- ]?trip|\ball[- ]in\b|来回|往返", re
 
 def _promo_price(post: Post, cfg: dict) -> bool:
     """A sale post on your own route: worth a message only at promotion level,
-    at least `bug_alerts.deal_max_ratio` (0.8) of the usual price for that
+    at most `bug_alerts.deal_max_ratio` (0.7) of the usual price for that
     city (`baseline_guess.per_person`)."""
     if post.price_sgd is None:
         return False
@@ -329,7 +329,7 @@ def _promo_price(post: Post, cfg: dict) -> bool:
                  and _has(right, [d.get("country", "")] + (["South Korea"] if d.get("country") == "Korea" else []))]
     if not usual:
         return False
-    ratio = (cfg.get("bug_alerts") or {}).get("deal_max_ratio", 0.8)
+    ratio = (cfg.get("bug_alerts") or {}).get("deal_max_ratio", 0.7)
     return post.price_sgd <= ratio * min(usual)
 
 

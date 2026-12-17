@@ -117,6 +117,7 @@ search:
   nights_min: 8             # used only if the `trip` block below is removed
   nights_max: 13
   max_transfers: 0          # 0 = direct flights only (your choice). 1 = allow one stop
+  combine_one_ways: true    # also pair two direct one-way tickets when cheaper than a return
   # A month is scanned for a city only when its weather (no festival bonus)
   # scores at least this much and it is neither too cold, too hot nor rainy.
   min_weather_score: 70
@@ -254,8 +255,10 @@ alerts:
   # "Cheap": compared with the baseline for that origin, city and month
   min_samples: 8              # scans before a route-month's own history is trusted (~16 h at one scan every 2 h)
   cheap_min_under: 0.10       # BUY: in the cheapest 25% seen AND 10%+ under normal
-  promo_pct_min_under: 0.15   # BUY NOW: in the cheapest 10% seen AND 15%+ under normal...
-  promo_min_under: 0.25       # ...or 25%+ under normal
+  # Super good deals only: a promotion is 30%+ under the normal price, or in
+  # the cheapest 10% seen and 20%+ under it.
+  promo_pct_min_under: 0.20   # BUY NOW: in the cheapest 10% seen AND 20%+ under normal...
+  promo_min_under: 0.30       # ...or 30%+ under normal
   buy_soon_days: 60           # inside this, a fair price is worth taking
   only_best: true             # patient: alert only promotion-level prices and mistake fares
   budget_family_total: 900    # never alert above this (S$ per person in per-person mode)...
@@ -263,7 +266,7 @@ alerts:
   snapshot_min_fares: 8       # from the first scan: 40%+ under the other dates of that month
   # Steal prices: S$ per person, return, direct. A fare at or under these is
   # sent from the very first scan, with no history needed (also in patient mode).
-  steal_price_per_person: {Japan: 280, Korea: 250, Taiwan: 170, Australia: 320}
+  steal_price_per_person: {Japan: 280, Korea: 250, Taiwan: 170, China: 250, Australia: 320}
   # Promotions: one airline 20%+ under normal on 3+ routes/months in one scan
   promo_min_routes: 3
   promo_min_discount: 0.20
@@ -330,7 +333,7 @@ deal_feeds:
 #     person), starting anywhere in Asia-Pacific (Tokyo, Sydney, Bangkok ...).
 bug_alerts:
   enabled: true
-  deal_max_ratio: 0.8            # a sale on your own route: at most 80% of the usual price (baseline_guess)
+  deal_max_ratio: 0.7            # a sale on your own route: at most 70% of the usual price (baseline_guess)
   premium_max_sgd: 1500          # return
   premium_max_sgd_oneway: 900
   nearby: [Penang, Johor, Langkawi, Kota Kinabalu, Kuching, Bangkok, Phuket, Jakarta, Bali,

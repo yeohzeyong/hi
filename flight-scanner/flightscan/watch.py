@@ -304,7 +304,15 @@ def format_alert(d: Deal, party: dict, gf_link: str, rules: dict | None = None) 
                      f"{cur.fmt(o.family_total)}" + (f" ({leave_text(o)})" if leave_text(o) else ""))
     lines.append(f"Check: {gf_link}")
     lines.append(f"Skyscanner: {skyscanner_link(t)}")
-    if f.link and f.source != "google":
+    if f.extra.get("two_tickets"):
+        lines.append(f"🎫 Two one-way tickets ({', '.join(f.extra.get('legs', []))}): book both. "
+                     "If one flight is changed or cancelled the other airline won't help, so "
+                     "check both before paying.")
+        if f.link:
+            lines.append(f"Outbound: {f.link}")
+        if f.extra.get("return_link"):
+            lines.append(f"Return: {f.extra['return_link']}")
+    elif f.link and f.source != "google":
         lines.append(f"Fare: {f.link}")
     lines.append(("Mistake fares get fixed within hours. Book on the airline's own site if it "
                   "shows the same price, pay by credit card, and don't book hotels or other "

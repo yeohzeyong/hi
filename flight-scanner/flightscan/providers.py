@@ -72,10 +72,17 @@ class TravelpayoutsProvider:
     URL = "https://api.travelpayouts.com/aviasales/v3/prices_for_dates"
     name = "travelpayouts"
 
-    def __init__(self, token: str | None = None, session=None, markets: dict | None = None):
+    def __init__(self, token: str | None = None, session=None, markets: dict | None = None,
+                 cfg: dict | None = None, windows=()):
         # Which country's searches the cache comes from. Without it the API
         # may fall back to the Russian market, which has few KL/SG fares.
         self.markets = markets or {}
+        # With the leave rules (cfg["trip"]), also pair two one-way tickets:
+        # Scoot out and AirAsia back is often cheaper than either's return.
+        self.cfg = cfg if cfg and cfg.get("trip") and cfg.get("search", {}).get(
+            "combine_one_ways", True) else None
+        self.windows = windows
+        self._one_ways: dict = {}
         self.token = token or os.environ.get("TRAVELPAYOUTS_TOKEN")
         if not self.token:
             raise ProviderError(
@@ -100,7 +107,88 @@ class TravelpayoutsProvider:
                 if key not in seen:
                     seen.add(key)
                     out.append(f)
+        if self.cfg:
+            out += self.combine_one_ways(origin, destination, month, max_transfers, out)
         return out
+
+    def combine_one_ways(self, origin: str, destination: str, month: str, max_transfers: int,
+                         returns: list[Fare]) -> list[Fare]:
+        """For each date pair that fits your leave: the cheapest one-way out
+        plus the cheapest one-way back, kept only when the two cost less than
+        any return ticket for those dates."""
+        from .leave import trip_pairs
+        pairs = trip_pairs(month, self.cfg, windows=self.windows)
+        if not pairs:
+            return []
+        outs = self._one_way(origin, destination, month, max_transfers)
+        backs: dict = {}
+        for m in sorted({f"{r:%Y-%m}" for _, r in pairs}):
+            backs.update(self._one_way(destination, origin, m, max_transfers))
+        best_return: dict = {}
+        for f in returns:
+            k = (f.depart, f.ret)
+            best_return[k] = min(best_return.get(k, f.price_per_adult), f.price_per_adult)
+        combos = []
+        for dep, ret in pairs:
+            a, b = outs.get(dep), backs.get(ret)
+            if not a or not b:
+                continue
+            price = a["price"] + b["price"]
+            if price >= best_return.get((dep, ret), float("inf")):
+                continue
+            same = a["airline"] == b["airline"]
+            combos.append(Fare(
+                origin=origin, destination=destination, depart=dep, ret=ret,
+                price_per_adult=price, airline=a["airline"] if same else f"{a['airline']}+{b['airline']}",
+                transfers_out=a["transfers"], transfers_back=b["transfers"],
+                duration_min=(a["duration"] + b["duration"]) if a["duration"] and b["duration"] else None,
+                link=a["link"], source="travelpayouts",
+                extra={"two_tickets": True, "return_link": b["link"],
+                       "legs": [f"out {a['airline']} {cur.fmt(a['price'])}",
+                                f"back {b['airline']} {cur.fmt(b['price'])}"],
+                       "airports": a["airports"], "depart_hour": a["hour"], "depart_minute": a["minute"]},
+            ))
+        return combos
+
+    def _one_way(self, frm: str, to: str, month: str, max_transfers: int) -> dict:
+        """Cheapest cached one-way fare per departure day (direct when asked)."""
+        key = (frm, to, month, max_transfers)
+        if key in self._one_ways:
+            return self._one_ways[key]
+        params = {"origin": frm, "destination": to, "departure_at": month, "one_way": "true",
+                  "direct": "true" if max_transfers == 0 else "false",
+                  "currency": cur.CODE.lower(), "sorting": "price", "unique": "false",
+                  "limit": 1000, "page": 1}
+        market = self.markets.get(frm) or self.markets.get(to)
+        if market:
+            params["market"] = market
+        best: dict = {}
+        try:
+            r = self.session.get(self.URL, params=params,
+                                 headers={"X-Access-Token": self.token}, timeout=30)
+            r.raise_for_status()
+            rows = (r.json() or {}).get("data", [])
+        except Exception as e:  # noqa: BLE001  a one-way gap must not lose the return fares
+            print(f"  ! one-way {frm}-{to} {month}: {e}")
+            rows = []
+        for row in rows:
+            try:
+                dt = datetime.fromisoformat(row["departure_at"])
+                price = float(row["price"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            stops = int(row.get("transfers") or 0)
+            if stops > max_transfers:
+                continue
+            day = dt.date()
+            if day not in best or price < best[day]["price"]:
+                link = row.get("link")
+                best[day] = {"price": price, "airline": row.get("airline", "??"), "transfers": stops,
+                             "duration": row.get("duration"), "hour": dt.hour, "minute": dt.minute,
+                             "link": f"https://www.aviasales.com{link}" if link else None,
+                             "airports": f"{row.get('origin_airport', frm)}-{row.get('destination_airport', to)}"}
+        self._one_ways[key] = best
+        return best
 
     def _search(self, origin: str, destination: str, month: str, back: str,
                 max_transfers: int) -> list[Fare]:
