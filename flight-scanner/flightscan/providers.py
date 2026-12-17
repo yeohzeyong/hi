@@ -228,34 +228,87 @@ class Health:
                 "blocked": self.blocked, "broken": self.broken}
 
 
+def _pb_varint(value: int) -> bytes:
+    out = b""
+    while True:
+        byte, value = value & 0x7F, value >> 7
+        out += bytes([byte | (0x80 if value else 0)])
+        if not value:
+            return out
+
+
+def _pb(field: int, value) -> bytes:
+    """One protobuf field: an int (varint) or bytes/str (length-delimited)."""
+    if isinstance(value, int):
+        return _pb_varint(field << 3) + _pb_varint(value)
+    data = value.encode() if isinstance(value, str) else value
+    return _pb_varint(field << 3 | 2) + _pb_varint(len(data)) + data
+
+
+def google_tfs(legs, adults=1, children=0, infants=0, max_stops=None, hours=None,
+               one_way=False, seat=1, hide_self_transfer=True) -> str:
+    """The `tfs` value of a Google Flights search link.
+
+    Since about 16 Dec 2026 Google answers fast-flights 3.1.0's links with its
+    plain home page (no flights, but HTTP 200 and no error). Its own links now
+    open with fields 1=28 and 2=2, mark each airport as an airport (1=1) and
+    carry 14=1, the layout punitarani/fli 0.11 uses; this builds that layout.
+
+    legs: [(date "YYYY-MM-DD", from IATA, to IATA), ...]. Passengers: 1 adult,
+    2 child, 3 infant on a lap. max_stops 0 = direct. hours: (earliest,
+    latest) departure hour of the first leg. seat 1 = economy.
+    """
+    import base64
+
+    body = _pb(1, 28) + _pb(2, 2)
+    for i, (day, frm, to) in enumerate(legs):
+        seg = _pb(2, day)
+        if max_stops is not None:
+            seg += _pb(5, max_stops)
+        if hours and i == 0:
+            seg += _pb(8, hours[0]) + _pb(9, hours[1])
+        seg += _pb(13, _pb(1, 1) + _pb(2, frm)) + _pb(14, _pb(1, 1) + _pb(2, to))
+        body += _pb(3, seg)
+    for kind, n in ((1, adults), (2, children), (3, infants)):
+        body += _pb(8, kind) * n
+    body += _pb(9, seat) + _pb(14, 1)
+    if hide_self_transfer:
+        body += _pb(17, 1)
+    body += _pb(19, 2 if one_way else 1)
+    return base64.urlsafe_b64encode(body).decode().rstrip("=")
+
+
+def google_url(tfs: str) -> str:
+    return f"https://www.google.com/travel/flights?tfs={tfs}&hl=en&curr={cur.CODE}"
+
+
 def _default_fetch(params: dict):
     # Imported here so the alert job (which holds the secrets) never needs it.
-    from fast_flights import FlightQuery, Passengers, create_query
     from primp import Client
 
-    legs = [FlightQuery(date=params["depart"], from_airport=params["origin"],
-                        to_airport=params["airport"], **params["hours"]),
-            FlightQuery(date=params["ret"], from_airport=params["airport"],
-                        to_airport=params["origin"])]
-    q = create_query(
-        flights=legs, trip="round-trip", seat="economy",
-        passengers=Passengers(adults=params["adults"], children=params["children"],
-                              infants_on_lap=params["infants"]),
-        currency=cur.CODE, language="en", max_stops=params["max_stops"],
-        hide_separate_and_self_transfer=True,   # no re-checking bags with kids
+    hours = params.get("hours") or {}
+    tfs = google_tfs(
+        [(params["depart"], params["origin"], params["airport"]),
+         (params["ret"], params["airport"], params["origin"])],
+        adults=params["adults"], children=params["children"], infants=params["infants"],
+        max_stops=params["max_stops"],
+        hours=(hours["earliest_departure_hour"], hours["latest_departure_hour"]) if hours else None,
+        hide_self_transfer=True,   # no re-checking bags with kids
     )
-    # Same request as fast_flights.get_flights, plus a timeout: without one a
-    # single stuck request can hold the job until GitHub kills it.
-    # A bot-check page is often a one-off for that session: try once more with
-    # a fresh client and no cookies (as punitarani/fli does) before giving up.
+    url = google_url(tfs)
+    # A timeout: without one a single stuck request can hold the job until
+    # GitHub kills it. A bot-check page is often a one-off for that session:
+    # try once more with a fresh client and no cookies (as punitarani/fli
+    # does) before giving up.
     for attempt in range(2):
         client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
                         cookie_store=True, timeout=params.get("timeout", 25))
-        res = client.get("https://www.google.com/travel/flights", params=q.params())
+        res = client.get("https://www.google.com/travel/flights",
+                         params={"tfs": tfs, "hl": "en", "curr": cur.CODE})
         if res.status_code == 429:
             raise GoogleBlocked("Google rate limit (HTTP 429)")
         if "<title>Verifying" not in (res.text or "")[:5000]:
-            return parse_google(res.text), q.url()
+            return parse_google(res.text), url
         if attempt == 0:
             time.sleep(1.5)
     raise GoogleBlocked("Google showed its bot check ('Verifying...') instead of results")
@@ -283,6 +336,11 @@ def parse_google(html: str) -> list:
     if data.endswith("errorHasStatus: true"):
         raise NoFlightsFound("no flights found")
     payload = json.loads(data)
+    if not isinstance(payload, list) or len(payload) < 4:
+        # 16 Dec 2026: an out-of-date link got Google's home page, whose ds:1
+        # holds no result lists. It must count as a failure, not "ok, no fares".
+        raise ValueError("Google sent a page without search results (its home page?): "
+                         "the search link may be out of date")
 
     def at(x, *path):
         for i in path:
