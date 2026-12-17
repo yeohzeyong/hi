@@ -164,6 +164,32 @@ def _has(text: str, words: list[str]) -> bool:
     return False
 
 
+# An airline's name says nothing about where a trip starts ("Singapore
+# Airlines business class from London ..." starts in London).
+AIRLINE_NAMES = re.compile(
+    r"\b(?:Singapore|Malaysia|Japan|Thai|Philippine|Vietnam|Hong Kong|China|Bangkok|Korean|"
+    r"Asiana|Cathay|Qantas|Garuda)\s*(?:Airlines|Airways|Air(?:\s+Lines)?|Pacific)\b"
+    r"|\bAir\s?Asia(?:\s?X)?\b|\bJapan\s+Airlines\b", re.I)
+
+
+def _split(title: str) -> tuple[str, str]:
+    """'From' part and 'to' part of a deal title, without the price.
+
+    " to " and arrows come first: in "Flash sale - Kuala Lumpur to Tokyo"
+    the trip is "Kuala Lumpur" -> "Tokyo", not "Flash sale" -> the rest.
+    A dash only splits when there is no " to " ("KUL - OSA from $150")."""
+    parts = re.split(r"\s+(?:to|→|->)\s+", title, maxsplit=1)
+    if len(parts) == 2:
+        left = re.split(r"\s+[–-]\s+|:\s+", parts[0])[-1]      # drop "Flash sale - "
+    else:
+        parts = re.split(r"\s+[–-]\s+", title, maxsplit=1)
+        if len(parts) != 2:
+            return title, ""
+        left = parts[0]
+    right = re.split(r"\s+(?:for|from)\s+(?=\D{0,12}\d)", parts[1], maxsplit=1)[0]
+    return left, right
+
+
 def matches(post: Post, cfg: dict) -> bool:
     """From one of my origins to one of my destinations.
 
@@ -174,13 +200,8 @@ def matches(post: Post, cfg: dict) -> bool:
     origins, dests = _words(cfg)
     if re.search(r"one[- ]way", post.title, re.I) and not re.search(r"round[- ]?trip|return", post.title, re.I):
         return False                                # you want a return ticket
-    title = re.sub(r"Singapore Airlines|Malaysia Airlines", "", post.title, flags=re.I)
-    parts = re.split(r"\s+(?:to|–|-|→)\s+", title, maxsplit=1)
-    if len(parts) != 2:
-        return False
-    left, right = parts
-    right = re.split(r"\s+for\s+", right, maxsplit=1)[0]       # drop "for only $199 ..."
-    return _has(left, origins) and _has(right, dests)
+    left, right = _split(AIRLINE_NAMES.sub("", post.title))
+    return bool(right) and _has(left, origins) and _has(right, dests)
 
 
 def price_sgd(text: str, default: str = "USD") -> float | None:
@@ -204,31 +225,27 @@ def price_sgd(text: str, default: str = "USD") -> float | None:
     return best
 
 
-def _sides(title: str) -> tuple[str, str]:
-    """'From' part and 'to' part of a title ('X to Y for ...')."""
-    parts = re.split(r"\s+(?:to|–|-|→|->)\s+", title, maxsplit=1)
-    if len(parts) != 2:
-        return title, ""
-    return parts[0], re.split(r"\s+for\s+", parts[1], maxsplit=1)[0]
-
-
 def classify(post: Post, cfg: dict) -> str | None:
     """deal, bug, premium or None (not for you). Sets post.mistake/premium/price_sgd."""
     opts = cfg.get("bug_alerts") or {}
     title = post.title
     text = f"{title} {post.summary[:300]}"
-    post.mistake = bool(MISTAKE_WORDS.search(title) or MISTAKE_WORDS.search(post.summary[:300]))
     post.premium = bool(PREMIUM_WORDS.search(title))
     # "82,100 Points + $378" is an award seat paid in points, not a S$378 fare.
     award = re.search(r"\d[\d,]*\s*k?\s*(?:points|pts|miles|avios)\b|\b(?:points|miles|avios)\s*\+"
                       r"|\baward\b|\bredemption\b|Spontaneous Escapes", title, re.I)
     post.price_sgd = None if award else price_sgd(title, post.currency or "USD")
+    # The summary only counts for a priced deal post: blog articles mention
+    # "mistake fares" in passing all the time.
+    post.mistake = bool(MISTAKE_WORDS.search(title)
+                        or (post.price_sgd and MISTAKE_WORDS.search(post.summary[:300])))
     if not post.premium and matches(post, cfg):
         return "deal"
     if opts.get("enabled", True) is False or NOT_A_DEAL.search(title):
         return None
     origins, dests = _words(cfg)
-    left, right = _sides(title)
+    left, right = _split(AIRLINE_NAMES.sub("", title))
+    text = AIRLINE_NAMES.sub("", text)
     one_way = bool(re.search(r"one[- ]way|单程", title, re.I))
     if post.premium:
         cap = opts.get("premium_max_sgd_oneway" if one_way else "premium_max_sgd",
@@ -290,17 +307,25 @@ def check(hist: dict, cfg: dict, now: datetime | None = None, fetch=None) -> lis
                 continue
             p.currency = f.get("currency", "")
             kind = classify(p, cfg)
-            if kind is None:
+            if kind is None or any(q.link == p.link for q in new):
                 continue
             p.kind = kind
-            seen[p.link] = now.isoformat(timespec="minutes")
             new.append(p)
     # A burst (a new feed, a sale week) must not flood Telegram: bugs first.
+    # Only what is sent is remembered; the rest goes out on the next runs.
     new.sort(key=lambda p: (not p.mistake, p.kind == "deal"))
     cap = int(opts.get("max_per_run", 6))
     if len(new) > cap:
-        print(f"  deal feeds: {len(new)} posts for you, sending the first {cap}")
+        print(f"  deal feeds: {len(new)} posts for you, sending {cap} now, the rest next time")
+    for p in new[:cap]:
+        seen[p.link] = now.isoformat(timespec="minutes")
     return new[:cap]
+
+
+def forget(hist: dict, posts: list[Post]) -> None:
+    """Telegram failed: send these again next run."""
+    for p in posts:
+        hist.get("feeds_seen", {}).pop(p.link, None)
 
 
 def format_post(p: Post) -> str:

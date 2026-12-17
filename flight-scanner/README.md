@@ -262,7 +262,25 @@ Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
   cheap flight to get to the start.
 
 News about bugs ("... won't honour ...", "How to find ...", reviews) is skipped.
-At most 6 posts are sent per run, bugs first.
+At most 6 posts are sent per run, bugs first. The rest go out on the next run, and a
+post that Telegram failed to deliver is sent again.
+
+**How you hear about one: its own quick job, every 15 minutes.** Bug fares often last
+less than an hour, too short for the 2-hourly scan. So the **Bug fares** workflow
+(`.github/workflows/bug-fares.yml`) only reads these sites. It takes about 30 seconds,
+does no flight search, and sends to the same Telegram bot. What it sent is kept in
+`data/deal_feeds.json`, apart from the price history.
+
+1. **Check the bot:** Actions → **Bug fares** → Run workflow → tick **test**. A
+   `[TEST]` alert should reach Telegram within a minute. If the run fails with
+   "Telegram not set up", add the bot secrets (see below).
+2. **Make it punctual:** GitHub often starts schedules late or skips them. Add a second
+   cron-job.org job, the same as the scanner's below, but:
+   * URL ending `/workflows/bug-fares.yml/dispatches`;
+   * every 15 minutes;
+   * body `{"ref": "<default branch>"}`.
+3. Locally, `python -m flightscan bugs` reads the sites once and sends (or prints)
+   what's new. `--test` sends the sample alert.
 
 **Before you book a bug fare:**
 

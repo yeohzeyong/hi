@@ -432,7 +432,10 @@ def watch_once(args, cfg) -> int:
         if d.trip.fare.link and d.trip.fare.source != "google":
             buttons.append(("💺 See the fare", d.trip.fare.link))
         msgs.append(Msg(format_alert(d, party, link, cfg.get("alerts")), buttons))
-    if scan["provider"] != "demo":                 # deal sites' mistake fares and sales
+    # Deal sites' bug fares and sales. Normally the quick "bugs" job reads them
+    # every 15 minutes (deal_feeds.own_job); then this 2-hourly scan doesn't.
+    own_job = (cfg.get("deal_feeds") or {}).get("own_job", True)
+    if scan["provider"] != "demo" and not own_job:
         from . import feeds
         for p in feeds.check(hist, cfg):
             msgs.append(Msg(feeds.format_post(p), [("🔎 See the deal", p.link)]))
@@ -457,6 +460,52 @@ def watch_once(args, cfg) -> int:
           f"{len(msgs) - len(deals) - len(promos)} other message(s): {status}")
     print(f"Report: {out.resolve()}")
     return 0
+
+
+def cmd_bugs(args, cfg) -> int:
+    """Read the deal sites now and send new bug fares / deals to Telegram.
+
+    Quick (no flight search, about 30 s), so it can run every 15 minutes:
+    bug fares often last less than an hour. What was sent is kept in
+    data/deal_feeds.json, apart from the price history, so this job and the
+    2-hourly scan never overwrite each other's file."""
+    from . import feeds
+    from .watch import send
+    path = Path(args.state) if args.state else ROOT / "data" / "deal_feeds.json"
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not state:          # first run: carry over what the 2-hourly scan already sent
+        old = ROOT / "data" / "price_history.json"
+        if old.exists():
+            h = json.loads(old.read_text(encoding="utf-8"))
+            state = {k: h[k] for k in ("feeds_seen", "feeds_known") if k in h}
+    if args.test:
+        sample = feeds.Post("TEST", "⚠️ ERROR FARE ⚠️ Business Class from Kuala Lumpur to Tokyo "
+                            "for only $480 USD roundtrip (sample)", "https://www.secretflying.com/",
+                            datetime.now(timezone.utc), "This is a test message: bug-fare alerts "
+                            "will look like this.")
+        feeds.classify(sample, cfg)
+        sample.kind = "premium"
+        status = send([Msg("[TEST] " + feeds.format_post(sample), [("🔎 See the deal", sample.link)])])
+        print(f"test alert: {status}")
+        return 0 if status.startswith("sent") else 1
+    posts = feeds.check(state, cfg)
+    msgs = [Msg(feeds.format_post(p), [("🔎 See the deal", p.link)]) for p in posts]
+    try:
+        status = send(msgs)
+    except Exception:
+        feeds.forget(state, posts)          # not delivered: try them again next run
+        _save_json(path, state)
+        raise
+    _save_json(path, state)
+    print(f"{len(posts)} post(s) for you: {status}")
+    for p in posts:
+        print(f"  {p.kind:8} {p.feed}: {p.title[:100]}")
+    return 0
+
+
+def _save_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, sort_keys=True, ensure_ascii=False), encoding="utf-8")
 
 
 def cmd_watch(args, cfg) -> int:
@@ -567,13 +616,17 @@ def main(argv=None) -> int:
 
     sub.add_parser("probe", help="check what Google Flights answers from this machine")
 
+    sg = sub.add_parser("bugs", help="read the deal sites now; send new bug fares to Telegram")
+    sg.add_argument("--state", help="what was sent (default data/deal_feeds.json)")
+    sg.add_argument("--test", action="store_true", help="send one sample alert to check Telegram")
+
     args = p.parse_args(argv)
     if args.cmd == "probe":
         from .probe import run as probe
         return probe()
     cfg = load_config(Path(args.config))
     return {"scan": cmd_scan, "seasons": cmd_seasons, "watch": cmd_watch,
-            "baseline": cmd_baseline}[args.cmd](args, cfg)
+            "baseline": cmd_baseline, "bugs": cmd_bugs}[args.cmd](args, cfg)
 
 
 if __name__ == "__main__":

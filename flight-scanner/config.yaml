@@ -293,7 +293,9 @@ sale_calendar:
 # leave. Set enabled: false to turn off.
 deal_feeds:
   enabled: true
+  own_job: true        # read by the quick "Bug fares" workflow every 15 min, not the 2-hourly scan
   max_age_days: 3
+  max_per_run: 6
   # Where bug fares get posted first. `currency` is what a bare "$" means there.
   feeds:
     - {name: Secret Flying, url: "https://www.secretflying.com/feed/"}       # error fares, worldwide

@@ -1,7 +1,9 @@
 """Deal-site feeds: matching, freshness, dedupe, formatting."""
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 import yaml
 
 from flightscan import feeds
@@ -161,3 +163,58 @@ def test_bug_alert_message_and_switch():
     assert "Business-class BUG fare" in msg and "S$684" in msg and "ticket number" in msg
     off = dict(CFG, bug_alerts={"enabled": False})
     assert feeds.check({}, off, now=NOW, fetch=lambda url: xml) == []
+
+
+def test_titles_with_a_prefix_or_an_airline_name():
+    assert feeds.matches(post("Flash sale - Kuala Lumpur to Tokyo, Japan from RM599 return"), CFG)
+    assert feeds.matches(post("KUL - OSA from $150 roundtrip"), CFG)
+    assert kind("Singapore Airlines business class from London to Sydney for £999 roundtrip")[0] is None
+    assert kind("Business class deals - Tokyo to London from $500 one-way")[0] == "premium"
+    assert kind("Malaysia Airlines: Kuala Lumpur to Tokyo business class for RM2,900 return")[0] == "premium"
+
+
+def test_summary_alone_does_not_make_a_blog_post_a_bug():
+    blog = "Thoughts on Singapore lounges"
+    assert kind(blog, "Remember the mistake fare from Singapore last year?")[0] is None
+    assert kind("Singapore to Zurich for $210", "Looks like a mistake fare")[0] == "bug"
+
+
+def test_posts_over_the_cap_wait_for_the_next_run():
+    titles = [(f"ERROR FARE: Singapore to City{i}, Italy for ${100 + i} roundtrip", FRESH) for i in range(9)]
+    xml = rss(*titles)
+    hist = {}
+    cfg = dict(CFG, deal_feeds=dict(CFG["deal_feeds"], feeds=[{"name": "SF", "url": "u"}], max_per_run=6))
+    first = feeds.check(hist, cfg, now=NOW, fetch=lambda u: xml)
+    second = feeds.check(hist, cfg, now=NOW, fetch=lambda u: xml)
+    assert len(first) == 6 and len(second) == 3
+    assert {p.link for p in first}.isdisjoint(p.link for p in second)
+    assert feeds.check(hist, cfg, now=NOW, fetch=lambda u: xml) == []
+    feeds.forget(hist, second)                       # Telegram failed: sent again
+    assert len(feeds.check(hist, cfg, now=NOW, fetch=lambda u: xml)) == 3
+
+
+def test_bugs_command_keeps_its_own_file_and_retries_failed_sends(tmp_path, monkeypatch):
+    from flightscan import __main__ as m
+    from flightscan import watch
+    xml = rss(("ERROR FARE: Singapore to Rome, Italy for $199 roundtrip", FRESH))
+    monkeypatch.setattr(feeds, "_fetch", lambda url, timeout=15: xml)
+    cfg = dict(CFG, deal_feeds=dict(CFG["deal_feeds"], feeds=[{"name": "SF", "url": "u"}],
+                                    max_age_days=3650))
+    monkeypatch.setattr(m, "load_config", lambda p: cfg)
+    state = tmp_path / "deal_feeds.json"
+
+    def boom(msgs, session=None):
+        raise RuntimeError("Telegram down")
+    monkeypatch.setattr(watch, "send", boom)
+    with pytest.raises(RuntimeError):
+        m.main(["bugs", "--state", str(state)])
+    sent = []
+    monkeypatch.setattr(watch, "send", lambda msgs, session=None: sent.extend(msgs) or "sent")
+    assert m.main(["bugs", "--state", str(state)]) == 0
+    assert len(sent) == 1 and "Mistake fare" in sent[0].text      # retried, not lost
+    assert m.main(["bugs", "--state", str(state)]) == 0
+    assert len(sent) == 1                                          # and only once
+    assert "feeds_seen" in json.loads(state.read_text())
+    sent.clear()
+    assert m.main(["bugs", "--state", str(state), "--test"]) == 0          # test alert goes out
+    assert len(sent) == 1 and sent[0].text.startswith("[TEST]")
