@@ -317,7 +317,8 @@ def check(hist: dict, cfg: dict, now: datetime | None = None, fetch=None) -> lis
             continue
         print(f"  deal feed {f['name']}: {len(posts)} posts")
         if not posts:     # blocked, or the site changed: say what came back
-            print("    nothing readable; it starts: "
+            print(f"    nothing readable ({len(str(body)):,} characters, "
+                  f"{str(body).count('<item')} <item>, {str(body).count('<entry')} <entry>); it starts: "
                   + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(body)[:3000]))[:160])
         known = hist.setdefault("feeds_known", [])
         first = f["name"] not in known       # undated posts on a first read are old news

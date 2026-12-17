@@ -93,7 +93,8 @@ def _probe_feeds() -> None:
         newest = max((p.published for p in posts if p.published), default=None)
         print(f"- {f['name']}: {len(posts)} posts, newest {newest}, {len(hits)} for you")
         if not posts:
-            print("    nothing readable; it starts: "
+            print(f"    nothing readable ({len(str(body)):,} characters, "
+                  f"{str(body).count('<item')} <item>, {str(body).count('<entry')} <entry>); it starts: "
                   + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(body)[:3000]))[:160])
         for p in hits[:5] + [p for p in posts if not kinds[id(p)]][:3]:
             print(f"    {kinds[id(p)] or '-':8} {p.title[:110]}")
