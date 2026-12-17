@@ -46,6 +46,9 @@ def run(days_ahead: int = 45) -> int:
     print(f"Probe: KUL ⇄ Tokyo/Taipei, {dep} → {ret}")
     tries = [(n, q, {}) for n, q in _variants(dep.isoformat(), ret.isoformat())]
     base = tries[2][1]
+    own = ("CBwQAhoeEgoyMDI3LTAxLTMxagcIARIDS1VMcgcIARIDTlJUGh4SCjIwMjctMDItMDdqBwgBEgNOUlRyBwgBEgNLVUxAAUgBcAGCAQsI____________AZgBAQ")
+    tries = [("Google's own link, /search", own, {"_path": "/search"}),
+             ("our link, /search", base, {"_path": "/search"})] + tries
     tries += [("1 adult, round trip, gl=US", base, {"gl": "US"}),
               ("1 adult, round trip, gl=MY", base, {"gl": "MY"}),
               ("1 adult, round trip, gl=MY, no curr", base, {"gl": "MY", "curr": None})]
@@ -53,9 +56,10 @@ def run(days_ahead: int = 45) -> int:
         client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
                         cookie_store=True, timeout=25)
         try:
-            res = client.get("https://www.google.com/travel/flights",
+            path = extra.get("_path", "")
+            res = client.get("https://www.google.com/travel/flights" + path,
                              params={k: v for k, v in {"tfs": query, "hl": "en", "curr": "MYR",
-                                                       **extra}.items() if v})
+                                                       **extra}.items() if v and k != "_path"})
         except Exception as e:  # noqa: BLE001
             print(f"- {name}: request failed: {type(e).__name__}: {e}")
             continue

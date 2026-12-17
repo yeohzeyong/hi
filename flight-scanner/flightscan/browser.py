@@ -236,6 +236,7 @@ def form_search(b: "Browser", frm: str, to: str, dep, ret) -> dict:
             calls.append(f"{name} {res.status} {len(body):,}")
             if name.startswith("GetShoppingResults"):
                 rpc.extend(batch_payloads(body))
+                steps.append("shopping answer: " + body[:300].replace("\n", " "))
     page.on("response", on_response)
     t0 = time.time()
     try:
