@@ -249,10 +249,19 @@ the sites where they appear first:
 | One Mile at a Time, View from the Wing | premium-cabin mistake fares, worldwide |
 | Travel-Dealz | business class deals, many starting in Asia |
 | OzBargain (travel) | Qantas / Jetstar / Virgin bugs, posted by Australians within minutes |
+| Turning Left for Less, Point Hacks | premium-cabin deals (UK and Australian points blogs) |
+| Premium Flights "from Asia" | business-class deals starting in Asia |
+| Telegram: SG Travel Promos, SG Airfare Promos | Singapore deal channels (Scoot, AirAsia, SQ sales), read through their public web preview |
 
 Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
 
-* **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Australia), return.
+* **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Australia), return, at
+  promotion level: at most 80% of that city's usual price (`baseline_guess`,
+  `bug_alerts.deal_max_ratio`). The price must sit with your city: a Telegram sale
+  that lists many cities is read line by line, so "Chongqing from S$365 · Seoul
+  from S$583" is Seoul at S$583. Low-cost carriers (Scoot, Jetstar, AirAsia ...)
+  quote one way, so their price is doubled unless the post says return. A post
+  with no price (an advert, "up to 12% off") is not sent unless it says mistake fare.
 * **🚨 bug**: the post says error, mistake, glitch, pricing error or bug fare, and
   starts from KUL, SIN or a nearby city (Penang, Bangkok, Jakarta, Bali ...). It
   can go anywhere, one-way included.
@@ -262,7 +271,25 @@ Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
   cheap flight to get to the start.
 
 News about bugs ("... won't honour ...", "How to find ...", reviews) is skipped.
-At most 6 posts are sent per run, bugs first.
+At most 6 posts are sent per run, bugs first. The rest go out on the next run, and a
+post that Telegram failed to deliver is sent again.
+
+**How you hear about one: its own quick job, every 15 minutes.** Bug fares often last
+less than an hour, too short for the 2-hourly scan. So the **Bug fares** workflow
+(`.github/workflows/bug-fares.yml`) only reads these sites. It takes about 30 seconds,
+does no flight search, and sends to the same Telegram bot. What it sent is kept in
+`data/deal_feeds.json`, apart from the price history.
+
+1. **Check the bot:** Actions → **Bug fares** → Run workflow → tick **test**. A
+   `[TEST]` alert should reach Telegram within a minute. If the run fails with
+   "Telegram not set up", add the bot secrets (see below).
+2. **Make it punctual:** GitHub often starts schedules late or skips them. Add a second
+   cron-job.org job, the same as the scanner's below, but:
+   * URL ending `/workflows/bug-fares.yml/dispatches`;
+   * every 15 minutes;
+   * body `{"ref": "<default branch>"}`.
+3. Locally, `python -m flightscan bugs` reads the sites once and sends (or prints)
+   what's new. `--test` sends the sample alert.
 
 **Before you book a bug fare:**
 
@@ -274,10 +301,17 @@ At most 6 posts are sent per run, bugs first.
    many bug fares. Qantas did not honour an earlier Expedia bug, and in 2024 it offered
    business or a refund instead of the first class it had sold.
 
-**Not automated (do these yourself):**
+**Subscribe yourself as well (fastest; a bot can't read these):**
 
-* Facebook pages such as **飞常好玩 Play n Fly**: Facebook can't be read by a bot,
-  so turn on notifications for the page.
+* **Secret Flying's WhatsApp channel for error fares only**, and its free email alerts
+  for Kuala Lumpur and Singapore (secretflying.com/alerts). Error fares can be gone in
+  minutes, and this is where Secret Flying posts them first.
+* **Facebook notifications** for Malaysian and Singapore deal pages you trust, such as
+  飞常好玩 Play n Fly.
+
+**Not automated:**
+
+* Facebook pages and WhatsApp channels: a bot can't read them.
 * **FlyerTalk** "Premium Fare Deals" and **飞客茶馆 (Flyertea)**: forums where bugs
   often appear first, but they block bots.
 * Paid services (Going Elite, Thrifty Traveler Premium, Jack's Flight Club

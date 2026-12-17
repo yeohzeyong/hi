@@ -293,7 +293,9 @@ sale_calendar:
 # leave. Set enabled: false to turn off.
 deal_feeds:
   enabled: true
+  own_job: true        # read by the quick "Bug fares" workflow every 15 min, not the 2-hourly scan
   max_age_days: 3
+  max_per_run: 6
   # Where bug fares get posted first. `currency` is what a bare "$" means there.
   feeds:
     - {name: Secret Flying, url: "https://www.secretflying.com/feed/"}       # error fares, worldwide
@@ -304,6 +306,14 @@ deal_feeds:
     - {name: View from the Wing, url: "https://viewfromthewing.com/feed/"}
     - {name: Travel-Dealz, url: "https://travel-dealz.com/feed/", currency: EUR}   # business class from Asia
     - {name: OzBargain travel, url: "https://www.ozbargain.com.au/cat/travel/feed", currency: AUD}  # Qantas bugs
+    - {name: Turning Left for Less, url: "https://www.turningleftforless.com/feed/", currency: GBP}  # premium deals
+    - {name: Point Hacks, url: "https://www.pointhacks.com.au/feed/", currency: AUD}
+    - {name: Premium Flights (from Asia), currency: EUR,
+       url: "https://premium-flights.com/category/cheap-business-class-flights/business-class-deals-from-asia/feed/"}
+    # Public Telegram channels, read through their web preview (t.me/s/...)
+    # `from`: where the channel's fares start when a post doesn't say.
+    - {name: SG Travel Promos (Telegram), telegram: SGTravelPromos, currency: SGD, from: Singapore}
+    - {name: SG Airfare Promos (Telegram), telegram: sgAirfarePromos, currency: SGD, from: Singapore}
 
 # Bug (mistake) fares and cheap business class from the feeds above, beyond
 # your own KUL/SIN routes (see flightscan/feeds.py):
@@ -313,6 +323,7 @@ deal_feeds:
 #     person), starting anywhere in Asia-Pacific (Tokyo, Sydney, Bangkok ...).
 bug_alerts:
   enabled: true
+  deal_max_ratio: 0.8            # a sale on your own route: at most 80% of the usual price (baseline_guess)
   premium_max_sgd: 1500          # return
   premium_max_sgd_oneway: 900
   nearby: [Penang, Johor, Langkawi, Kota Kinabalu, Kuching, Bangkok, Phuket, Jakarta, Bali,

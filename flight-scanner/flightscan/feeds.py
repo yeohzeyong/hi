@@ -77,6 +77,8 @@ class Post:
     premium: bool = False
     price_sgd: float | None = None
     currency: str = ""            # the feed's own currency for a bare "$"
+    origin: str = ""              # where the source's fares start when a post doesn't say
+    line: str = ""                # the part of a sale post that names your city and its price
 
 
 def _text(el, *names) -> str:
@@ -100,12 +102,33 @@ def _date(s: str) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+def _loose(xml: str, feed: str) -> list[Post]:
+    """RSS whose XML is broken (one bad character or "&nbsp;" makes the strict
+    parser reject the whole feed): read the <item> blocks one by one."""
+    from html import unescape
+
+    def tag(block, name):
+        m = re.search(rf"<{name}\b[^>]*>(.*?)</{name}>", block, re.S | re.I)
+        if not m:
+            return ""
+        v = re.sub(r"^\s*<!\[CDATA\[(.*)\]\]>\s*$", r"\1", m.group(1), flags=re.S)
+        return unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", v))).strip()
+
+    posts = []
+    for block in re.findall(r"<item\b.*?</item>", xml, re.S | re.I):
+        title, link = tag(block, "title"), tag(block, "link")
+        if title and link.startswith("http"):
+            posts.append(Post(feed, title, link, _date(tag(block, "pubDate")),
+                              tag(block, "description")[:300]))
+    return posts
+
+
 def parse(xml: str, feed: str) -> list[Post]:
-    """RSS 2.0 or Atom to posts. Bad XML gives no posts."""
+    """RSS 2.0 or Atom to posts. Broken XML is read loosely; not a feed: no posts."""
     try:
         root = ET.fromstring(xml)
     except ET.ParseError:
-        return []
+        return _loose(xml, feed)
     atom = "{http://www.w3.org/2005/Atom}"
     items = root.findall("./channel/item") or root.findall(f"{atom}entry")
     posts = []
@@ -142,6 +165,31 @@ def parse_html(html: str, feed: str, base: str = "") -> list[Post]:
     return posts
 
 
+def parse_telegram(html: str, feed: str) -> list[Post]:
+    """A public Telegram channel's web preview (t.me/s/<channel>), readable
+    without logging in. Each message becomes a post: its lines joined are
+    the title, and its link is the message itself."""
+    from html import unescape
+    posts = []
+    marks = list(re.finditer(r'data-post="([^"/]+/\d+)"', html))
+    for i, m in enumerate(marks):
+        chunk = html[m.start(): marks[i + 1].start() if i + 1 < len(marks) else len(html)]
+        body = re.search(r'class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', chunk, re.S)
+        if not body:
+            continue
+        text = re.sub(r"<br\s*/?>", "\n", body.group(1))
+        text = unescape(re.sub(r"<[^>]+>", "", text))
+        lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+        lines = [ln for ln in lines if ln]
+        if not lines:
+            continue
+        title = " · ".join(lines)[:600]    # a post often spreads one deal over several lines
+        t = re.search(r'<time[^>]*datetime="([^"]+)"', chunk)
+        posts.append(Post(feed, title, f"https://t.me/{m.group(1)}",
+                          _date(t.group(1)) if t else None, " ".join(lines)[:300]))
+    return posts
+
+
 def _words(cfg: dict) -> tuple[list[str], list[str]]:
     """What counts as 'from me' and 'to where I want to go'."""
     origins = []
@@ -164,6 +212,40 @@ def _has(text: str, words: list[str]) -> bool:
     return False
 
 
+# An airline's name says nothing about where a trip starts ("Singapore
+# Airlines business class from London ..." starts in London).
+AIRLINE_NAMES = re.compile(
+    r"\b(?:Singapore|Malaysia|Japan|Thai|Philippine|Vietnam|Hong Kong|China|Bangkok|Korean|"
+    r"Asiana|Cathay|Qantas|Garuda)\s*(?:Airlines|Airways|Air(?:\s+Lines)?|Pacific)\b"
+    r"|\bAir\s?Asia(?:\s?X)?\b|\bJapan\s+Airlines\b", re.I)
+
+
+def _split(title: str) -> tuple[str, str]:
+    """'From' part and 'to' part of a deal title, without the price.
+
+    " to " and arrows come first: in "Flash sale - Kuala Lumpur to Tokyo"
+    the trip is "Kuala Lumpur" -> "Tokyo", not "Flash sale" -> the rest.
+    A dash only splits when there is no " to " ("KUL - OSA from $150")."""
+    parts = re.split(r"\s+(?:to|→|->)\s+", title, maxsplit=1)
+    if len(parts) == 2:
+        left = re.split(r"\s+[–\-·|]\s+|:\s+", parts[0])[-1]      # drop "Flash sale - "
+    else:
+        parts = re.split(r"\s+[–-]\s+", title, maxsplit=1)
+        if len(parts) != 2:
+            return title, ""
+        left = parts[0]
+    right = re.split(r"\s+(?:for|from)\s+(?=\D{0,12}\d)", parts[1], maxsplit=1)[0]
+    return left, right
+
+
+def _route(post: Post, cfg: dict) -> str:
+    """The title, with the source's own start city put in front when the post
+    names none ("🇦🇺 Melbourne → from SGD 856" on a Singapore channel)."""
+    if post.origin and not _has(AIRLINE_NAMES.sub("", post.title), _words(cfg)[0]):
+        return f"{post.origin} to {post.title}"
+    return post.title
+
+
 def matches(post: Post, cfg: dict) -> bool:
     """From one of my origins to one of my destinations.
 
@@ -174,13 +256,8 @@ def matches(post: Post, cfg: dict) -> bool:
     origins, dests = _words(cfg)
     if re.search(r"one[- ]way", post.title, re.I) and not re.search(r"round[- ]?trip|return", post.title, re.I):
         return False                                # you want a return ticket
-    title = re.sub(r"Singapore Airlines|Malaysia Airlines", "", post.title, flags=re.I)
-    parts = re.split(r"\s+(?:to|–|-|→)\s+", title, maxsplit=1)
-    if len(parts) != 2:
-        return False
-    left, right = parts
-    right = re.split(r"\s+for\s+", right, maxsplit=1)[0]       # drop "for only $199 ..."
-    return _has(left, origins) and _has(right, dests)
+    left, right = _split(AIRLINE_NAMES.sub("", _route(post, cfg)))
+    return bool(right) and _has(left, origins) and _has(right, dests)
 
 
 def price_sgd(text: str, default: str = "USD") -> float | None:
@@ -204,12 +281,56 @@ def price_sgd(text: str, default: str = "USD") -> float | None:
     return best
 
 
-def _sides(title: str) -> tuple[str, str]:
-    """'From' part and 'to' part of a title ('X to Y for ...')."""
-    parts = re.split(r"\s+(?:to|–|-|→|->)\s+", title, maxsplit=1)
-    if len(parts) != 2:
-        return title, ""
-    return parts[0], re.split(r"\s+for\s+", parts[1], maxsplit=1)[0]
+def _deal_line(post: Post, cfg: dict) -> float | None:
+    """The price of a sale on your own route at promotion level, or None.
+
+    A Telegram post lists several cities, one per line ("🏮 North Asia: Tokyo,
+    Seoul from SGD 3xx"), so each line (and each pair of lines, for "🇯🇵 Tokyo"
+    then "💰 From SGD 287") is read on its own: the price must sit with the
+    city. A post without any price is an advert, not a fare."""
+    parts = post.title.split(" · ")
+    cur = post.currency or "USD"
+    # A pair only when the first line is one city with no price of its own:
+    # "🇨🇳 Chongqing: From S$365" then "🇰🇷 Seoul: From S$583" is two fares, and
+    # "Australia & NZ: Sydney, Perth & more" then "Economy from SGD 188" is the
+    # lowest fare of the whole sale.
+    pairs = [f"{a} {b}" for a, b in zip(parts, parts[1:])
+             if price_sgd(a, cur) is None and not re.search(r",|&|\band\b|\bmore\b", a, re.I)]
+    # Low-cost carriers quote one way: double it to compare with a return fare.
+    one_way = bool(ONE_WAY.search(post.title)) and not RETURN.search(post.title)
+    for text in parts + pairs:
+        sub = Post(post.feed, text, post.link, post.published, currency=post.currency, origin=post.origin)
+        sub.price_sgd = price_sgd(text, cur)
+        if sub.price_sgd is not None and one_way:
+            sub.price_sgd *= 2
+        if sub.price_sgd is not None and matches(sub, cfg) and _promo_price(sub, cfg):
+            post.line = text + (" (one way, so about S$%.0f return)" % sub.price_sgd if one_way else "")
+            return sub.price_sgd
+    return None
+
+
+ONE_WAY = re.compile(r"one[- ]way|单程|\b(?:Jetstar|Scoot|Air\s?Asia|VietJet|Cebu Pacific|Jeju Air|"
+                     r"T'?way|Peach|Zipair|Batik|Firefly|Tigerair|Air Busan|Jin Air)\b", re.I)
+RETURN = re.compile(r"\breturn\b|round[- ]?trip|\ball[- ]in\b|来回|往返", re.I)
+
+
+def _promo_price(post: Post, cfg: dict) -> bool:
+    """A sale post on your own route: worth a message only at promotion level,
+    at least `bug_alerts.deal_max_ratio` (0.8) of the usual price for that
+    city (`baseline_guess.per_person`)."""
+    if post.price_sgd is None:
+        return False
+    guess = (cfg.get("baseline_guess") or {}).get("per_person") or {}
+    _, right = _split(AIRLINE_NAMES.sub("", _route(post, cfg)))
+    usual = [guess[d["code"]] for d in cfg.get("destinations", []) if d.get("code") in guess
+             and _has(right, [d.get("name", ""), d.get("code", ""), *d.get("airports", [])])]
+    if not usual:   # only a country named ("Singapore to Japan"): its cheapest city
+        usual = [guess[d["code"]] for d in cfg.get("destinations", []) if d.get("code") in guess
+                 and _has(right, [d.get("country", "")] + (["South Korea"] if d.get("country") == "Korea" else []))]
+    if not usual:
+        return False
+    ratio = (cfg.get("bug_alerts") or {}).get("deal_max_ratio", 0.8)
+    return post.price_sgd <= ratio * min(usual)
 
 
 def classify(post: Post, cfg: dict) -> str | None:
@@ -217,18 +338,32 @@ def classify(post: Post, cfg: dict) -> str | None:
     opts = cfg.get("bug_alerts") or {}
     title = post.title
     text = f"{title} {post.summary[:300]}"
-    post.mistake = bool(MISTAKE_WORDS.search(title) or MISTAKE_WORDS.search(post.summary[:300]))
     post.premium = bool(PREMIUM_WORDS.search(title))
     # "82,100 Points + $378" is an award seat paid in points, not a S$378 fare.
     award = re.search(r"\d[\d,]*\s*k?\s*(?:points|pts|miles|avios)\b|\b(?:points|miles|avios)\s*\+"
                       r"|\baward\b|\bredemption\b|Spontaneous Escapes", title, re.I)
     post.price_sgd = None if award else price_sgd(title, post.currency or "USD")
-    if not post.premium and matches(post, cfg):
-        return "deal"
+    if post.price_sgd is None and not award and _split(title)[1]:
+        # "Bangkok → Melbourne Business Class Flight Deal": the price is below it
+        post.price_sgd = price_sgd(post.summary[:200], post.currency or "USD")
+    # The summary only counts for a priced deal post: blog articles mention
+    # "mistake fares" in passing all the time.
+    post.mistake = bool(MISTAKE_WORDS.search(title)
+                        or (post.price_sgd and MISTAKE_WORDS.search(post.summary[:300])))
+    if not post.premium:
+        price = _deal_line(post, cfg)
+        if price is not None:
+            post.price_sgd = price
+            return "deal"
+        if post.mistake and matches(post, cfg):
+            return "deal"
+        if matches(post, cfg):
+            return None             # your route, but not at a promotion-level price
     if opts.get("enabled", True) is False or NOT_A_DEAL.search(title):
         return None
     origins, dests = _words(cfg)
-    left, right = _sides(title)
+    left, right = _split(AIRLINE_NAMES.sub("", _route(post, cfg)))
+    text = AIRLINE_NAMES.sub("", text)
     one_way = bool(re.search(r"one[- ]way|单程", title, re.I))
     if post.premium:
         cap = opts.get("premium_max_sgd_oneway" if one_way else "premium_max_sgd",
@@ -272,12 +407,20 @@ def check(hist: dict, cfg: dict, now: datetime | None = None, fetch=None) -> lis
     new = []
     for f in opts.get("feeds") or DEFAULT_FEEDS:
         try:
-            body = fetch(f["url"])
-            posts = parse(body, f["name"]) or parse_html(body, f["name"], f["url"])
+            if f.get("telegram"):
+                body = fetch(f"https://t.me/s/{f['telegram']}")
+                posts = parse_telegram(body, f["name"])
+            else:
+                body = fetch(f["url"])
+                posts = parse(body, f["name"]) or parse_html(body, f["name"], f["url"])
         except Exception as e:  # noqa: BLE001 - a dead feed must not stop the run
             print(f"  deal feed {f['name']}: {type(e).__name__}: {str(e)[:80]}")
             continue
         print(f"  deal feed {f['name']}: {len(posts)} posts")
+        if not posts:     # blocked, or the site changed: say what came back
+            print(f"    nothing readable ({len(str(body)):,} characters, "
+                  f"{str(body).count('<item')} <item>, {str(body).count('<entry')} <entry>); it starts: "
+                  + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(body)[:3000]))[:160])
         known = hist.setdefault("feeds_known", [])
         first = f["name"] not in known       # undated posts on a first read are old news
         if posts and first:
@@ -289,18 +432,27 @@ def check(hist: dict, cfg: dict, now: datetime | None = None, fetch=None) -> lis
                 seen[p.link] = now.isoformat(timespec="minutes")
                 continue
             p.currency = f.get("currency", "")
+            p.origin = f.get("from", "")
             kind = classify(p, cfg)
-            if kind is None:
+            if kind is None or any(q.link == p.link for q in new):
                 continue
             p.kind = kind
-            seen[p.link] = now.isoformat(timespec="minutes")
             new.append(p)
     # A burst (a new feed, a sale week) must not flood Telegram: bugs first.
+    # Only what is sent is remembered; the rest goes out on the next runs.
     new.sort(key=lambda p: (not p.mistake, p.kind == "deal"))
     cap = int(opts.get("max_per_run", 6))
     if len(new) > cap:
-        print(f"  deal feeds: {len(new)} posts for you, sending the first {cap}")
+        print(f"  deal feeds: {len(new)} posts for you, sending {cap} now, the rest next time")
+    for p in new[:cap]:
+        seen[p.link] = now.isoformat(timespec="minutes")
     return new[:cap]
+
+
+def forget(hist: dict, posts: list[Post]) -> None:
+    """Telegram failed: send these again next run."""
+    for p in posts:
+        hist.get("feeds_seen", {}).pop(p.link, None)
 
 
 def format_post(p: Post) -> str:
@@ -313,6 +465,8 @@ def format_post(p: Post) -> str:
         head = "📣 Deal site"
     lines = [f"{head} ({p.feed})" + (" — act within hours" if p.mistake else ""),
              f"✈️ {p.title}"]
+    if p.line and p.line != p.title:
+        lines.append(f"🏷 {p.line}")
     if p.price_sgd and p.kind != "deal":
         shown = cur.from_myr(p.price_sgd * cur.MYR_PER_UNIT["SGD"])     # S$ -> your currency
         lines.append(f"💰 about {cur.fmt(shown)} as posted (rough conversion)")

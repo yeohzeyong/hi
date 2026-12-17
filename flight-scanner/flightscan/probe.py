@@ -81,16 +81,27 @@ def _probe_feeds() -> None:
     print("Deal feeds:")
     for f in (cfg.get("deal_feeds") or {}).get("feeds") or feeds.DEFAULT_FEEDS:
         try:
-            body = feeds._fetch(f["url"])
-            posts = feeds.parse(body, f["name"]) or feeds.parse_html(body, f["name"], f["url"])
+            if f.get("telegram"):
+                body = feeds._fetch(f"https://t.me/s/{f['telegram']}")
+                posts = feeds.parse_telegram(body, f["name"])
+            else:
+                body = feeds._fetch(f["url"])
+                posts = feeds.parse(body, f["name"]) or feeds.parse_html(body, f["name"], f["url"])
         except Exception as e:  # noqa: BLE001
             print(f"- {f['name']}: {type(e).__name__}: {str(e)[:100]}")
             continue
         for p in posts:
             p.currency = f.get("currency", "")
+            p.origin = f.get("from", "")
         kinds = {id(p): feeds.classify(p, cfg) for p in posts}
         hits = [p for p in posts if kinds[id(p)]]
         newest = max((p.published for p in posts if p.published), default=None)
         print(f"- {f['name']}: {len(posts)} posts, newest {newest}, {len(hits)} for you")
+        if not posts:
+            print(f"    nothing readable ({len(str(body)):,} characters, "
+                  f"{str(body).count('<item')} <item>, {str(body).count('<entry')} <entry>); it starts: "
+                  + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(body)[:3000]))[:160])
         for p in hits[:5] + [p for p in posts if not kinds[id(p)]][:3]:
-            print(f"    {kinds[id(p)] or '-':8} {p.title[:110]}")
+            print(f"    {kinds[id(p)] or '-':8} {p.title[:600 if kinds[id(p)] else 110]}")
+            if p.line:
+                print(f"             because of: {p.line[:300]}")
