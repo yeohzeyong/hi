@@ -289,14 +289,29 @@ def _deal_line(post: Post, cfg: dict) -> float | None:
     then "💰 From SGD 287") is read on its own: the price must sit with the
     city. A post without any price is an advert, not a fare."""
     parts = post.title.split(" · ")
-    candidates = parts + [f"{a} {b}" for a, b in zip(parts, parts[1:])] if len(parts) > 1 else parts
-    for text in candidates:
+    cur = post.currency or "USD"
+    # A pair only when the first line is one city with no price of its own:
+    # "🇨🇳 Chongqing: From S$365" then "🇰🇷 Seoul: From S$583" is two fares, and
+    # "Australia & NZ: Sydney, Perth & more" then "Economy from SGD 188" is the
+    # lowest fare of the whole sale.
+    pairs = [f"{a} {b}" for a, b in zip(parts, parts[1:])
+             if price_sgd(a, cur) is None and not re.search(r",|&|\band\b|\bmore\b", a, re.I)]
+    # Low-cost carriers quote one way: double it to compare with a return fare.
+    one_way = bool(ONE_WAY.search(post.title)) and not RETURN.search(post.title)
+    for text in parts + pairs:
         sub = Post(post.feed, text, post.link, post.published, currency=post.currency, origin=post.origin)
-        sub.price_sgd = price_sgd(text, post.currency or "USD")
+        sub.price_sgd = price_sgd(text, cur)
+        if sub.price_sgd is not None and one_way:
+            sub.price_sgd *= 2
         if sub.price_sgd is not None and matches(sub, cfg) and _promo_price(sub, cfg):
-            post.line = text
+            post.line = text + (" (one way, so about S$%.0f return)" % sub.price_sgd if one_way else "")
             return sub.price_sgd
     return None
+
+
+ONE_WAY = re.compile(r"one[- ]way|单程|\b(?:Jetstar|Scoot|Air\s?Asia|VietJet|Cebu Pacific|Jeju Air|"
+                     r"T'?way|Peach|Zipair|Batik|Firefly|Tigerair|Air Busan|Jin Air)\b", re.I)
+RETURN = re.compile(r"\breturn\b|round[- ]?trip|\ball[- ]in\b|来回|往返", re.I)
 
 
 def _promo_price(post: Post, cfg: dict) -> bool:

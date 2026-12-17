@@ -257,7 +257,11 @@ Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
 
 * **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Australia), return, at
   promotion level: at most 80% of that city's usual price (`baseline_guess`,
-  `bug_alerts.deal_max_ratio`). A post with no price in its title is sent.
+  `bug_alerts.deal_max_ratio`). The price must sit with your city: a Telegram sale
+  that lists many cities is read line by line, so "Chongqing from S$365 · Seoul
+  from S$583" is Seoul at S$583. Low-cost carriers (Scoot, Jetstar, AirAsia ...)
+  quote one way, so their price is doubled unless the post says return. A post
+  with no price (an advert, "up to 12% off") is not sent unless it says mistake fare.
 * **🚨 bug**: the post says error, mistake, glitch, pricing error or bug fare, and
   starts from KUL, SIN or a nearby city (Penang, Bangkok, Jakarta, Bali ...). It
   can go anywhere, one-way included.

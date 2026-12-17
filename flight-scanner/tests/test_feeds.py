@@ -267,11 +267,13 @@ def test_deal_posts_need_a_promotion_level_price():
 
 
 def test_channel_that_never_names_its_start_city():
-    p = feeds.Post("SGAP", "🇯🇵 Tokyo → from SGD 287 · Scoot · Mar–May 2027", "https://t.me/x/1", NOW)
+    p = feeds.Post("SGAP", "🇯🇵 Tokyo → from SGD 287 return · Scoot · Mar–May 2027", "https://t.me/x/1", NOW)
     p.currency = "SGD"
     assert feeds.classify(p, CFG) is None                   # no start city: not "your route"
     p.origin = "Singapore"
     assert feeds.classify(p, CFG) == "deal"                 # Singapore → Tokyo S$287 (usual S$530)
+    oneway = feeds.Post("SGAP", "🇯🇵 Tokyo → from SGD 287 · Scoot", "https://t.me/x/3", NOW, currency="SGD", origin="Singapore")
+    assert feeds.classify(oneway, CFG) is None              # Scoot quotes one way: about S$574 return
     far = feeds.Post("SGAP", "🇦🇺 Melbourne → from SGD 856", "https://t.me/x/2", NOW, origin="Singapore")
     far.currency = "SGD"
     assert feeds.classify(far, CFG) is None                 # S$856 is not a promotion
@@ -298,3 +300,14 @@ def test_telegram_adverts_and_multi_city_sales():
     assert k == "deal" and p.price_sgd == 348
     k, p = tg("🔥 Scoot sale · 🇯🇵 Tokyo · 💰 From SGD 287 return")   # city and price on separate lines
     assert k == "deal" and p.price_sgd == 287
+    # seen live: three posts that are not a promotion on your route
+    assert tg("Singapore Airlines: Fares from S$188 🛩 · ✔️ Sale Period: Now till 24 Dec · "
+              "🇲🇾 Kuala Lumpur: From S$188 · 🇨🇳 Chongqing: From S$365 · 🇰🇷 Seoul: From S$583 · "
+              "🇲🇻 Maldives: From S$781")[0] is None          # S$365 is Chongqing's, not Seoul's
+    assert tg("🧡 JETSTAR JUST MADE AN AUSSIE ESCAPE LOOK WAY TOO EASY. · 🏙 MELBOURNE · From SGD 286 · "
+              "☀️ SUNSHINE COAST · From SGD 298")[0] is None   # one way: about S$572 return
+    assert tg("🛫💙 SINGAPORE AIRLINES: 36 CITIES ON SALE FROM SGD 188! · 🌴 SE Asia: Bangkok, Bali, Phuket & more · "
+              "🦘 Australia & NZ: Sydney, Perth, Auckland & more · 💰 Economy from SGD 188 return, all-in")[0] is None
+    k, p = tg("🧡 JETSTAR SALE · 🏙 MELBOURNE · From SGD 129")      # S$258 return: a real promotion
+    assert k == "deal" and p.price_sgd == 258 and "one way" in p.line
+    assert "🏷" in feeds.format_post(p)
