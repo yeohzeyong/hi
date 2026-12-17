@@ -614,7 +614,8 @@ def main(argv=None) -> int:
     sb.add_argument("--history")
     sb.add_argument("--demo", action="store_true", help="use the demo history file")
 
-    sub.add_parser("probe", help="check what Google Flights answers from this machine")
+    sp = sub.add_parser("probe", help="check what Google Flights answers from this machine")
+    sp.add_argument("--browser", action="store_true", help="try a headless Chrome instead (needs playwright)")
 
     sg = sub.add_parser("bugs", help="read the deal sites now; send new bug fares to Telegram")
     sg.add_argument("--state", help="what was sent (default data/deal_feeds.json)")
@@ -622,6 +623,9 @@ def main(argv=None) -> int:
 
     args = p.parse_args(argv)
     if args.cmd == "probe":
+        if args.browser:
+            from .browser import probe as browser_probe
+            return browser_probe()
         from .probe import run as probe
         return probe()
     cfg = load_config(Path(args.config))

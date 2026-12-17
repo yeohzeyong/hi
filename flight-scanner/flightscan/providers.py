@@ -326,7 +326,6 @@ def parse_google(html: str) -> list:
     odd entry, is skipped instead of losing the whole page.
     """
     import json
-    from types import SimpleNamespace as NS
     from selectolax.lexbor import LexborHTMLParser
 
     script = LexborHTMLParser(html).css_first(r"script.ds\:1")
@@ -341,6 +340,14 @@ def parse_google(html: str) -> list:
         # holds no result lists. It must count as a failure, not "ok, no fares".
         raise ValueError("Google sent a page without search results (its home page?): "
                          "the search link may be out of date")
+
+    return google_rows(payload)
+
+
+def google_rows(payload) -> list:
+    """The flights in Google's result data (the page's ds:1 block, or the
+    GetShoppingResults answer a browser fetches): lists [2] and [3]."""
+    from types import SimpleNamespace as NS
 
     def at(x, *path):
         for i in path:

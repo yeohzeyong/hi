@@ -949,3 +949,17 @@ def test_google_link_uses_the_current_layout():
     one = raw(google_tfs([("2027-01-31", "KUL", "TPE")], one_way=True, hide_self_transfer=False))
     assert one.endswith(b"\x98\x01\x02") and b"\x88\x01" not in one
     assert google_url("abc").startswith("https://www.google.com/travel/flights?tfs=abc&hl=en&curr=")
+
+
+def test_browser_reads_the_results_google_fetches():
+    import json
+    from flightscan.browser import batch_payloads
+    from flightscan.providers import google_rows
+    inner = [None, None, [[[["MH", ["Malaysia Airlines"], [_seg("KUL", "NRT", 23, 405)]], [[None, 1688]]]]],
+             None]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", None, json.dumps(inner)], ["di", 52]]) + "\n25\n[[\"e\",4]]\n"
+    payloads = batch_payloads(body)
+    assert len(payloads) == 1
+    out = google_rows(payloads[0])
+    assert [(r.type, r.price, r.flights[0].departure.time) for r in out] == [("MH", 1688, (23, 0))]
+    assert batch_payloads("<html>nope</html>") == []
