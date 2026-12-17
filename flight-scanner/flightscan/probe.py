@@ -102,4 +102,6 @@ def _probe_feeds() -> None:
                   f"{str(body).count('<item')} <item>, {str(body).count('<entry')} <entry>); it starts: "
                   + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(body)[:3000]))[:160])
         for p in hits[:5] + [p for p in posts if not kinds[id(p)]][:3]:
-            print(f"    {kinds[id(p)] or '-':8} {p.title[:110]}")
+            print(f"    {kinds[id(p)] or '-':8} {p.title[:600 if kinds[id(p)] else 110]}")
+            if p.line:
+                print(f"             because of: {p.line[:300]}")

@@ -78,6 +78,7 @@ class Post:
     price_sgd: float | None = None
     currency: str = ""            # the feed's own currency for a bare "$"
     origin: str = ""              # where the source's fares start when a post doesn't say
+    line: str = ""                # the part of a sale post that names your city and its price
 
 
 def _text(el, *names) -> str:
@@ -293,6 +294,7 @@ def _deal_line(post: Post, cfg: dict) -> float | None:
         sub = Post(post.feed, text, post.link, post.published, currency=post.currency, origin=post.origin)
         sub.price_sgd = price_sgd(text, post.currency or "USD")
         if sub.price_sgd is not None and matches(sub, cfg) and _promo_price(sub, cfg):
+            post.line = text
             return sub.price_sgd
     return None
 
@@ -448,6 +450,8 @@ def format_post(p: Post) -> str:
         head = "📣 Deal site"
     lines = [f"{head} ({p.feed})" + (" — act within hours" if p.mistake else ""),
              f"✈️ {p.title}"]
+    if p.line and p.line != p.title:
+        lines.append(f"🏷 {p.line}")
     if p.price_sgd and p.kind != "deal":
         shown = cur.from_myr(p.price_sgd * cur.MYR_PER_UNIT["SGD"])     # S$ -> your currency
         lines.append(f"💰 about {cur.fmt(shown)} as posted (rough conversion)")
