@@ -44,16 +44,26 @@ def run(days_ahead: int = 45) -> int:
     dep = date.today() + timedelta(days=days_ahead)
     ret = dep + timedelta(days=7)
     print(f"Probe: KUL ⇄ Tokyo/Taipei, {dep} → {ret}")
-    for name, query in _variants(dep.isoformat(), ret.isoformat()):
+    tries = [(n, q, {}) for n, q in _variants(dep.isoformat(), ret.isoformat())]
+    base = tries[2][1]
+    tries += [("1 adult, round trip, gl=US", base, {"gl": "US"}),
+              ("1 adult, round trip, gl=MY", base, {"gl": "MY"}),
+              ("1 adult, round trip, gl=MY, no curr", base, {"gl": "MY", "curr": None})]
+    for name, query, extra in tries:
         client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True,
                         cookie_store=True, timeout=25)
         try:
             res = client.get("https://www.google.com/travel/flights",
-                             params={"tfs": query, "hl": "en", "curr": "MYR"})
+                             params={k: v for k, v in {"tfs": query, "hl": "en", "curr": "MYR",
+                                                       **extra}.items() if v})
         except Exception as e:  # noqa: BLE001
             print(f"- {name}: request failed: {type(e).__name__}: {e}")
             continue
         html = res.text or ""
+        keys = re.findall(r"AF_initDataCallback\(\{key: '([^']+)'.*?data:(.*?), sideChannel", html, re.S)
+        print(f"    url {str(getattr(res, 'url', ''))[:120]}")
+        print("    data blocks: " + ", ".join(f"{k} {len(d):,}" for k, d in keys)
+              + f" · KUL x{html.count('KUL')} · NRT x{html.count('NRT')} · MYR x{html.count('MYR')}")
         title = re.search(r"<title>(.*?)</title>", html, re.S)
         info = f"HTTP {res.status_code}, {len(html)} bytes, title {title.group(1)[:60]!r}" if title \
             else f"HTTP {res.status_code}, {len(html)} bytes"
