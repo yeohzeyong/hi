@@ -71,7 +71,8 @@ class Browser:
         from .providers import google_rows, parse_google
 
         page = self._ctx.new_page()
-        rpc, calls = [], []
+        rpc, calls, all_calls = [], [], []
+        page.on("request", lambda req: all_calls.append(req.url))
 
         def on_response(res):
             if "FlightsFrontendService" in res.url:
@@ -95,6 +96,11 @@ class Browser:
                 pass
             page.wait_for_timeout(1500)
             html = page.content()
+            try:
+                info["text"] = " ".join(page.inner_text("body").split())[:500]
+            except Exception:  # noqa: BLE001
+                info["text"] = ""
+            info["all_calls"] = len(all_calls)
             info["title"] = page.title()
             info["final_url"] = page.url
             info["calls"] = calls
@@ -173,6 +179,8 @@ def probe(days_ahead: int = 45) -> int:
                   + quote(f"Flights to NRT from KUL on {dep} through {ret}")),
                  (f"q= KUL-TPE nonstop", "https://www.google.com/travel/flights?hl=en&curr=MYR&q="
                   + quote(f"Nonstop flights to TPE from KUL on {dep} through {ret}")),
+                 ("q= KUL-NRT on google.com.my", "https://www.google.com.my/travel/flights?hl=en&gl=MY&q="
+                  + quote(f"Flights to NRT from KUL on {dep} through {ret}")),
                  ("tfs KUL-NRT", google_url(google_tfs([(dep.isoformat(), "KUL", "NRT"),
                                                         (ret.isoformat(), "NRT", "KUL")])))]
         for dest, url in tries:
@@ -189,7 +197,8 @@ def probe(days_ahead: int = 45) -> int:
             m = re.search(r"tfs=([A-Za-z0-9_-]+)", r.get("final_url", ""))
             if m:
                 print("    Google's own tfs fields: " + _fields(m.group(1)))
-            print(f"    calls: {', '.join(r.get('calls', [])) or 'none'}")
+            print(f"    calls: {', '.join(r.get('calls', [])) or 'none'} ({r.get('all_calls')} requests in all)")
+            print(f"    on screen: {r.get('text', '')[:500]}")
             print(f"    from GetShoppingResults: {len(rpc)} flights"
                   + (f", cheapest {min(f.price for f in rpc)}, direct {sum(len(f.flights) == 1 for f in rpc)}"
                      if rpc else ""))
