@@ -249,10 +249,15 @@ the sites where they appear first:
 | One Mile at a Time, View from the Wing | premium-cabin mistake fares, worldwide |
 | Travel-Dealz | business class deals, many starting in Asia |
 | OzBargain (travel) | Qantas / Jetstar / Virgin bugs, posted by Australians within minutes |
+| Turning Left for Less, Point Hacks | premium-cabin deals (UK and Australian points blogs) |
+| Premium Flights "from Asia", AiFly "from Kuala Lumpur" | business-class deals from Asia; deals from KL |
+| Telegram: SG Travel Promos, SG Airfare Promos | Singapore deal channels (Scoot, AirAsia, SQ sales), read through their public web preview |
 
 Three kinds of post reach Telegram (`bug_alerts` in `config.yaml`):
 
-* **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Australia), return.
+* **📣 deal**: your own routes (KUL/SIN to Japan, Korea, Taiwan, Australia), return, at
+  promotion level: at most 80% of that city's usual price (`baseline_guess`,
+  `bug_alerts.deal_max_ratio`). A post with no price in its title is sent.
 * **🚨 bug**: the post says error, mistake, glitch, pricing error or bug fare, and
   starts from KUL, SIN or a nearby city (Penang, Bangkok, Jakarta, Bali ...). It
   can go anywhere, one-way included.
@@ -292,10 +297,17 @@ does no flight search, and sends to the same Telegram bot. What it sent is kept 
    many bug fares. Qantas did not honour an earlier Expedia bug, and in 2024 it offered
    business or a refund instead of the first class it had sold.
 
-**Not automated (do these yourself):**
+**Subscribe yourself as well (fastest; a bot can't read these):**
 
-* Facebook pages such as **飞常好玩 Play n Fly**: Facebook can't be read by a bot,
-  so turn on notifications for the page.
+* **Secret Flying's WhatsApp channel for error fares only**, and its free email alerts
+  for Kuala Lumpur and Singapore (secretflying.com/alerts). Error fares can be gone in
+  minutes, and this is where Secret Flying posts them first.
+* **Facebook notifications** for Malaysian and Singapore deal pages you trust, such as
+  飞常好玩 Play n Fly.
+
+**Not automated:**
+
+* Facebook pages and WhatsApp channels: a bot can't read them.
 * **FlyerTalk** "Premium Fare Deals" and **飞客茶馆 (Flyertea)**: forums where bugs
   often appear first, but they block bots.
 * Paid services (Going Elite, Thrifty Traveler Premium, Jack's Flight Club

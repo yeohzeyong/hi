@@ -231,3 +231,36 @@ def test_broken_xml_feed_is_still_read():
     p = ps[0]
     p.currency = "EUR"
     assert feeds.classify(p, CFG) == "premium"            # €899 ≈ S$1,304, under S$1,500
+
+
+TG = """<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message text_not_supported_wrap js-widget_message" data-post="SGTravelPromos/1900" data-view="x">
+<div class="tgme_widget_message_bubble"><div class="tgme_widget_message_text js-message_text" dir="auto">🔥 <b>SCOOT FLASH SALE</b> 🔥<br/>Singapore → Tokyo from S$198 return<br/>Book by 20 Dec: <a href="https://www.flyscoot.com">flyscoot.com</a></div>
+<div class="tgme_widget_message_footer"><a class="tgme_widget_message_date" href="https://t.me/SGTravelPromos/1900"><time datetime="2026-12-12T01:00:00+00:00" class="time">09:00</time></a></div></div></div></div>
+<div class="tgme_widget_message_wrap"><div class="tgme_widget_message js-widget_message" data-post="SGTravelPromos/1901">
+<div class="tgme_widget_message_text js-message_text" dir="auto">Singapore to Seoul from S$520 return on SQ</div>
+<time datetime="2026-12-12T02:00:00+00:00" class="time">10:00</time></div></div>
+<div class="tgme_widget_message_wrap"><div class="tgme_widget_message" data-post="SGTravelPromos/1902"><div class="tgme_widget_message_photo"></div></div></div>"""
+
+
+def test_telegram_channel_web_preview():
+    ps = feeds.parse_telegram(TG, "SGTP")
+    assert [p.link for p in ps] == ["https://t.me/SGTravelPromos/1900", "https://t.me/SGTravelPromos/1901"]
+    assert ps[0].title == "Singapore → Tokyo from S$198 return"          # the route line, not the banner
+    assert ps[0].published == NOW - timedelta(hours=2)
+    assert "SCOOT FLASH SALE" in ps[0].summary
+    for p in ps:
+        p.currency = "SGD"
+    assert feeds.classify(ps[0], CFG) == "deal"          # S$198 vs usual S$530 for Tokyo
+    assert feeds.classify(ps[1], CFG) is None            # S$520 to Seoul is a normal price
+    cfg = dict(CFG, deal_feeds=dict(CFG["deal_feeds"], feeds=[{"name": "SGTP", "telegram": "SGTravelPromos",
+                                                                "currency": "SGD"}]))
+    urls = []
+    got = feeds.check({}, cfg, now=NOW, fetch=lambda u: urls.append(u) or TG)
+    assert urls == ["https://t.me/s/SGTravelPromos"] and [p.link for p in got] == [ps[0].link]
+
+
+def test_deal_posts_need_a_promotion_level_price():
+    assert kind("Kuala Lumpur to Tokyo, Japan for only $199 USD roundtrip")[0] == "deal"      # S$269
+    assert kind("Kuala Lumpur to Tokyo, Japan for only $450 USD roundtrip")[0] is None        # S$608
+    assert kind("ERROR FARE: Kuala Lumpur to Tokyo for $450 USD roundtrip")[0] == "deal"      # a bug: always
+    assert kind("Singapore to Taipei, Taiwan: sale fares this week roundtrip")[0] == "deal"   # no price: send

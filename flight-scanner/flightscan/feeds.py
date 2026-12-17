@@ -163,6 +163,32 @@ def parse_html(html: str, feed: str, base: str = "") -> list[Post]:
     return posts
 
 
+def parse_telegram(html: str, feed: str) -> list[Post]:
+    """A public Telegram channel's web preview (t.me/s/<channel>), readable
+    without logging in. Each message becomes a post: its title is the line
+    that names a route or a price, and its link is the message itself."""
+    from html import unescape
+    posts = []
+    marks = list(re.finditer(r'data-post="([^"/]+/\d+)"', html))
+    for i, m in enumerate(marks):
+        chunk = html[m.start(): marks[i + 1].start() if i + 1 < len(marks) else len(html)]
+        body = re.search(r'class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', chunk, re.S)
+        if not body:
+            continue
+        text = re.sub(r"<br\s*/?>", "\n", body.group(1))
+        text = unescape(re.sub(r"<[^>]+>", "", text))
+        lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+        lines = [ln for ln in lines if ln]
+        if not lines:
+            continue
+        title = (next((ln for ln in lines if re.search(r"\s(?:to|→|->)\s|→", ln) and re.search(r"\d", ln)), None)
+                 or next((ln for ln in lines if re.search(r"\d", ln)), None) or lines[0])
+        t = re.search(r'<time[^>]*datetime="([^"]+)"', chunk)
+        posts.append(Post(feed, title[:200], f"https://t.me/{m.group(1)}",
+                          _date(t.group(1)) if t else None, " ".join(lines)[:300]))
+    return posts
+
+
 def _words(cfg: dict) -> tuple[list[str], list[str]]:
     """What counts as 'from me' and 'to where I want to go'."""
     origins = []
@@ -246,6 +272,25 @@ def price_sgd(text: str, default: str = "USD") -> float | None:
     return best
 
 
+def _promo_price(post: Post, cfg: dict) -> bool:
+    """A sale post on your own route: worth a message only at promotion level,
+    at least `bug_alerts.deal_max_ratio` (0.8) of the usual price for that
+    city (`baseline_guess.per_person`). No price in the title: send it."""
+    if post.price_sgd is None:
+        return True
+    guess = (cfg.get("baseline_guess") or {}).get("per_person") or {}
+    _, right = _split(AIRLINE_NAMES.sub("", post.title))
+    usual = [guess[d["code"]] for d in cfg.get("destinations", []) if d.get("code") in guess
+             and _has(right, [d.get("name", ""), d.get("code", ""), *d.get("airports", [])])]
+    if not usual:   # only a country named ("Singapore to Japan"): its cheapest city
+        usual = [guess[d["code"]] for d in cfg.get("destinations", []) if d.get("code") in guess
+                 and _has(right, [d.get("country", "")] + (["South Korea"] if d.get("country") == "Korea" else []))]
+    if not usual:
+        return True
+    ratio = (cfg.get("bug_alerts") or {}).get("deal_max_ratio", 0.8)
+    return post.price_sgd <= ratio * min(usual)
+
+
 def classify(post: Post, cfg: dict) -> str | None:
     """deal, bug, premium or None (not for you). Sets post.mistake/premium/price_sgd."""
     opts = cfg.get("bug_alerts") or {}
@@ -261,7 +306,9 @@ def classify(post: Post, cfg: dict) -> str | None:
     post.mistake = bool(MISTAKE_WORDS.search(title)
                         or (post.price_sgd and MISTAKE_WORDS.search(post.summary[:300])))
     if not post.premium and matches(post, cfg):
-        return "deal"
+        if post.mistake or _promo_price(post, cfg):
+            return "deal"
+        return None
     if opts.get("enabled", True) is False or NOT_A_DEAL.search(title):
         return None
     origins, dests = _words(cfg)
@@ -310,8 +357,12 @@ def check(hist: dict, cfg: dict, now: datetime | None = None, fetch=None) -> lis
     new = []
     for f in opts.get("feeds") or DEFAULT_FEEDS:
         try:
-            body = fetch(f["url"])
-            posts = parse(body, f["name"]) or parse_html(body, f["name"], f["url"])
+            if f.get("telegram"):
+                body = fetch(f"https://t.me/s/{f['telegram']}")
+                posts = parse_telegram(body, f["name"])
+            else:
+                body = fetch(f["url"])
+                posts = parse(body, f["name"]) or parse_html(body, f["name"], f["url"])
         except Exception as e:  # noqa: BLE001 - a dead feed must not stop the run
             print(f"  deal feed {f['name']}: {type(e).__name__}: {str(e)[:80]}")
             continue

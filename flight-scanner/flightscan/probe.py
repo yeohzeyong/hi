@@ -81,8 +81,12 @@ def _probe_feeds() -> None:
     print("Deal feeds:")
     for f in (cfg.get("deal_feeds") or {}).get("feeds") or feeds.DEFAULT_FEEDS:
         try:
-            body = feeds._fetch(f["url"])
-            posts = feeds.parse(body, f["name"]) or feeds.parse_html(body, f["name"], f["url"])
+            if f.get("telegram"):
+                body = feeds._fetch(f"https://t.me/s/{f['telegram']}")
+                posts = feeds.parse_telegram(body, f["name"])
+            else:
+                body = feeds._fetch(f["url"])
+                posts = feeds.parse(body, f["name"]) or feeds.parse_html(body, f["name"], f["url"])
         except Exception as e:  # noqa: BLE001
             print(f"- {f['name']}: {type(e).__name__}: {str(e)[:100]}")
             continue

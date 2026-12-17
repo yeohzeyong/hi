@@ -306,6 +306,14 @@ deal_feeds:
     - {name: View from the Wing, url: "https://viewfromthewing.com/feed/"}
     - {name: Travel-Dealz, url: "https://travel-dealz.com/feed/", currency: EUR}   # business class from Asia
     - {name: OzBargain travel, url: "https://www.ozbargain.com.au/cat/travel/feed", currency: AUD}  # Qantas bugs
+    - {name: Turning Left for Less, url: "https://www.turningleftforless.com/feed/", currency: GBP}  # premium deals
+    - {name: Point Hacks, url: "https://www.pointhacks.com.au/feed/", currency: AUD}
+    - {name: Premium Flights (from Asia), currency: EUR,
+       url: "https://premium-flights.com/category/cheap-business-class-flights/business-class-deals-from-asia/feed/"}
+    - {name: AiFly (from KL), url: "https://aifly.one/category/deals-from-kuala-lumpur/feed/"}
+    # Public Telegram channels, read through their web preview (t.me/s/...)
+    - {name: SG Travel Promos (Telegram), telegram: SGTravelPromos, currency: SGD}
+    - {name: SG Airfare Promos (Telegram), telegram: sgAirfarePromos, currency: SGD}
 
 # Bug (mistake) fares and cheap business class from the feeds above, beyond
 # your own KUL/SIN routes (see flightscan/feeds.py):
@@ -315,6 +323,7 @@ deal_feeds:
 #     person), starting anywhere in Asia-Pacific (Tokyo, Sydney, Bangkok ...).
 bug_alerts:
   enabled: true
+  deal_max_ratio: 0.8            # a sale on your own route: at most 80% of the usual price (baseline_guess)
   premium_max_sgd: 1500          # return
   premium_max_sgd_oneway: 900
   nearby: [Penang, Johor, Langkawi, Kota Kinabalu, Kuching, Bangkok, Phuket, Jakarta, Bali,
