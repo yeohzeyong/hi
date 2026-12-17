@@ -207,6 +207,81 @@ def probe(days_ahead: int = 45) -> int:
             print(f"    on screen: {len(r['labels'])} price labels, prices {r['screen_prices'][:8]}")
             for x in r["labels"][:2]:
                 print(f"      e.g. {x[:220]}")
+        r = form_search(b, "KUL", "NRT", dep, ret)
+        print(f"- form KUL-NRT: {r['seconds']}s · {' · '.join(r['steps'])}")
+        print(f"    calls: {', '.join(r['calls']) or 'none'}")
+        print(f"    flights from GetShoppingResults: {len(r['flights'])}"
+              + (f", cheapest {min(f.price for f in r['flights'])}" if r["flights"] else ""))
+        print(f"    on screen: {len(r['labels'])} price labels; {r['text']}")
+        for x in r["labels"][:2]:
+            print(f"      e.g. {x[:220]}")
     finally:
         b.close()
     return 0
+
+
+def form_search(b: "Browser", frm: str, to: str, dep, ret) -> dict:
+    """Search through Google's own form, as a person would."""
+    from .providers import google_rows
+    page = b._ctx.new_page()
+    rpc, calls, steps = [], [], []
+
+    def on_response(res):
+        if "FlightsFrontendService" in res.url:
+            name = res.url.split("FlightsFrontendService/")[-1].split("?")[0]
+            try:
+                body = res.text()
+            except Exception:  # noqa: BLE001
+                body = ""
+            calls.append(f"{name} {res.status} {len(body):,}")
+            if name.startswith("GetShoppingResults"):
+                rpc.extend(batch_payloads(body))
+    page.on("response", on_response)
+    t0 = time.time()
+    try:
+        page.goto("https://www.google.com/travel/flights?hl=en&curr=MYR", wait_until="domcontentloaded")
+        page.wait_for_timeout(2000)
+        for label, code in (("Where from?", frm), ("Where to?", to)):
+            box = page.get_by_role("combobox", name=re.compile(label.replace("?", r"\?"))).first
+            box.click()
+            page.keyboard.press("Control+A")
+            page.keyboard.type(code, delay=80)
+            page.wait_for_timeout(1500)
+            option = page.locator("ul[role=listbox] li").first
+            steps.append(f"{label} options {page.locator('ul[role=listbox] li').count()}")
+            option.click()
+            page.wait_for_timeout(800)
+        page.get_by_role("textbox", name=re.compile("Departure")).first.click()
+        page.wait_for_timeout(1000)
+        for name, day in (("Departure", dep), ("Return", ret)):
+            field = page.get_by_role("textbox", name=re.compile(name)).last
+            field.click()
+            page.keyboard.press("Control+A")
+            page.keyboard.type(day.strftime("%a, %b %-d, %Y"), delay=40)
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(600)
+        done = page.get_by_role("button", name=re.compile("^Done")).last
+        if done.count():
+            done.click()
+            steps.append("dates done")
+        page.wait_for_timeout(800)
+        page.get_by_role("button", name=re.compile("^Search")).first.click()
+        steps.append("search clicked")
+        page.wait_for_timeout(9000)
+        steps.append("url " + page.url[:200])
+        labels = page.eval_on_selector_all(
+            "[aria-label*='Malaysian ringgit']", "els => els.map(e => e.getAttribute('aria-label'))")
+        text = " ".join(page.inner_text("body").split())[:400]
+    except Exception as e:  # noqa: BLE001
+        steps.append(f"stopped: {type(e).__name__}: {str(e)[:160]}")
+        labels, text = [], ""
+        try:
+            text = " ".join(page.inner_text("body").split())[:400]
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        secs = round(time.time() - t0, 1)
+    flights = [f for p in rpc for f in google_rows(p)]
+    page.close()
+    return {"steps": steps, "calls": calls, "flights": flights, "labels": [x for x in labels if x],
+            "text": text, "seconds": secs}
