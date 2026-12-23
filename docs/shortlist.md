@@ -1,6 +1,6 @@
-# Auction shortlist - 22 Dec 2026
+# Auction shortlist - 23 Dec 2026
 
-5 listing(s) graded B or better out of 71 evaluated.
+6 listing(s) graded B or better out of 67 evaluated.
 
 ## [B] Westminster Park - Mont Kiara
 - Reserve **RM450,000** (1,098 sqft, RM409.8 psf), auction 2027-02-18
@@ -41,9 +41,20 @@
 - ✅ 45% below market (valued on the cheaper 25% of similar units)
 - ✅ Headroom to bid up to RM529,000 (discount-limited)
 - ⚠️ Building rental yield ~4.9% (rent vs asking price of similar units)
-- ⚠️ 13 auctions in this building in 12 months - possible distress/oversupply
+- ⚠️ 14 auctions in this building in 12 months - possible distress/oversupply
 - ⚠️ 1797 m (~22 min) to MRT Jalan Ipoh
 - https://www.bplelonglist.com/auction/VmRCSnJEQ2YvTUZVMXpTcmRjTE04Zz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM388800
+
+## [B] Sri Putramas II Condominium - Mont Kiara
+- Reserve **RM470,000** (1,295 sqft, RM362.9 psf), auction 2026-12-29
+- **VERIFY**: Numbers look good but data is thin or the discount looks too good - confirm comps first. Bid from RM470,000 up to RM536,000 - stop there.
+- ✅ Rent RM3,083 vs installment+maintenance RM2,528 -> 1.22x cover
+- ✅ 34% below market (valued on the cheaper 25% of similar units)
+- ✅ Headroom to bid up to RM536,000 (discount-limited)
+- ⚠️ Building rental yield ~4.9% (rent vs asking price of similar units)
+- ⚠️ 14 auctions in this building in 12 months - possible distress/oversupply
+- ⚠️ Auction-day deposit is 5% (not the usual 10%)
+- https://www.bplelonglist.com/auction/N0t4V0NRekVPNFlTNXBmbCtTTjZ6Zz09/Lelong-Auction-Condominium-in-Dutamas-Kuala-Lumpur-for-RM470000
 
 ## [B] Pangsapuri Damai Vista - Cheras
 - Reserve **RM173,400** (1,100 sqft, RM157.6 psf), auction 2026-12-29
