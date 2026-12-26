@@ -1,4 +1,4 @@
-# Auction shortlist - 25 Dec 2026
+# Auction shortlist - 26 Dec 2026
 
 6 listing(s) graded B or better out of 63 evaluated.
 
