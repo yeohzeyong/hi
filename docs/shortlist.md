@@ -1,6 +1,6 @@
-# Auction shortlist - 28 Dec 2026
+# Auction shortlist - 29 Dec 2026
 
-6 listing(s) graded B or better out of 63 evaluated.
+6 listing(s) graded B or better out of 66 evaluated.
 
 ## [B] Westminster Park - Mont Kiara
 - Reserve **RM450,000** (1,098 sqft, RM409.8 psf), auction 2027-02-18

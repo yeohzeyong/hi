@@ -133,6 +133,7 @@
   101.66997
  ],
  "kemensah villa condominium, kuala lumpur": null,
+ "kemensah villa condominium, setapak, kuala lumpur": null,
  "kemensah villa condominium, taman melawati, kuala lumpur": null,
  "ketumbar hill, taman cheras utama, kuala lumpur": [
   3.1036168,
@@ -214,6 +215,7 @@
  "no. a-16-08, residensi bennington, no. 1, jalan arena 1, 53200 setapak, kuala lumpur": null,
  "no. a-27-05, block a, residensi bennington, no 1, jalan arena 1, setapak, 53200 kuala lumpur": null,
  "no. a-27-3a, residensi ascenda no. 3, jalan arena 1, setapak, 53200, kuala lumpur": null,
+ "no. a-8-2, block a , kemensah villa condominium, jalan melati indah 1, saujana melawati, desa melawati, 53100 kuala lumpur": null,
  "no. e-13-01 , kondominium concerto kiara utara, no. 1, jalan dutamas orkid, segambut, 51200 kuala lumpur": null,
  "oakwood park sri putramas condominium, dutamas, kuala lumpur": null,
  "oakwood park sri putramas condominium, kuala lumpur": null,
@@ -238,6 +240,14 @@
  "parc 3, cheras, kuala lumpur": [
   3.1216892,
   101.7304604
+ ],
+ "park one, setapak, kuala lumpur": [
+  3.195246,
+  101.7264501
+ ],
+ "pavilion hilltop mont kiara, mont kiara, kuala lumpur": [
+  3.1692807,
+  101.6572898
  ],
  "pavilion hilltop mont' kiara, mont kiara, kuala lumpur": [
   3.1692807,
@@ -340,6 +350,7 @@
  "residensi m centura, kuala lumpur": null,
  "residensi m vertica, cheras, kuala lumpur": null,
  "residensi m vertica, kuala lumpur": null,
+ "residensi m vertica, loke yew, kuala lumpur": null,
  "residensi m vertika, kuala lumpur": null,
  "residensi m vertika, loke yew, kuala lumpur": null,
  "residensi peel, kuala lumpur": null,
