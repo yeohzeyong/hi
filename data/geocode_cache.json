@@ -185,6 +185,8 @@
   3.2037867,
   101.6903341
  ],
+ "maxim sentul (maxim citylights), bandar baru sentul, kuala lumpur": null,
+ "maxim sentul (maxim citylights), kuala lumpur": null,
  "maxim sentul (on site is maxim citylights), kuala lumpur": null,
  "maxim sentul (on site is maxim citylights), setapak, kuala lumpur": null,
  "mh platinum 2, setapak, kuala lumpur": [
@@ -249,6 +251,11 @@
   3.1692807,
   101.6572898
  ],
+ "pavilion hilltop mont' kiara, kuala lumpur": [
+  3.1692807,
+  101.6572898
+ ],
+ "pavilion hilltop mont' kiara, mont kiara 有货, kuala lumpur": null,
  "pavilion hilltop mont' kiara, mont kiara, kuala lumpur": [
   3.1692807,
   101.6572898
@@ -469,6 +476,11 @@
  "sunway avila residences, taman sri rampai, kuala lumpur": null,
  "sunway mont residences (residensi mont), kuala lumpur": null,
  "sunway mont residences (residensi mont), mont kiara, kuala lumpur": null,
+ "the fiddlewoodz @ kl metropolis, kuala lumpur": [
+  3.1817417,
+  101.6662656
+ ],
+ "the fiddlewoodz @ kl metropolis, mont kiara, kuala lumpur": null,
  "the loft service apartment, kuala lumpur": null,
  "the loft service apartment, taman zeta zetapark, kuala lumpur": null,
  "titiwangsa sentral condominium, kuala lumpur": null,
@@ -554,6 +566,7 @@
  "unit no., blok b, glenview villa, taman pinggiran cheras, jalan 49, off jalan kuari, 56100, kuala lumpur": null,
  "unit no., blok b, jalan 1a, taman segar, 56100, kuala lumpur": null,
  "unit no., blok b, pangsapuri damai vista, jalan damai perdana 1/1, 56000, kuala lumpur": null,
+ "unit no., blok d, maxim sentul (maxim citylights), no. 25, jalan sentul perdana, setapak, 51000, kuala lumpur": null,
  "unit no., blok e, villa wangsamas kondominium, jalan seri wangsa 2, wangsa maju, 53300, kuala lumpur": null,
  "unit no., casa kiara (blk-b), jalan kiara 3, 50480 mont kiara, kuala lumpur": null,
  "unit no., casa kiara ii condominium, no. 14, jalan kiara 5, mont kiara, 50480, kuala lumpur": null,
