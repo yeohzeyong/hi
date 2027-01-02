@@ -1,4 +1,4 @@
-# Auction shortlist - 01 Jan 2027
+# Auction shortlist - 02 Jan 2027
 
 4 listing(s) graded B or better out of 60 evaluated.
 
